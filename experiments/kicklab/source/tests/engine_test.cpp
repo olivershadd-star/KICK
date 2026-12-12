@@ -1865,6 +1865,82 @@ void testVst3AudioBridge(const std::filesystem::path& directory){
           "DAW project state lost the pattern or persisted the host BPM override");
 }
 
+void testMasterAndPerformanceMacros(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto sample=(directory/"unity.wav").u8string();
+    check(engine.load(0,sample,error),error.c_str());
+    check(engine.load(1,sample,error),error.c_str());
+    engine.setVolume(1.);
+    engine.setMasterStage(MasterStage::Gain,true);
+    engine.setMasterControl(MasterControl::InputGain,.7);
+    engine.setMasterStage(MasterStage::Eq,true);
+    engine.setMasterControl(MasterControl::Low,.65);
+    engine.setMasterStage(MasterStage::Compressor,true);
+    engine.setMasterStage(MasterStage::Limiter,true);
+    engine.setMasterControl(MasterControl::Ceiling,0.);
+    check(engine.setPerformanceMacroTarget(0,{QLinkParameter::TrackLevel,0}),"could not assign performance macro");
+    check(engine.setPerformanceMacro(0,.4)&&engine.capturePerformanceScene(0),"could not capture scene A");
+    check(engine.setPerformanceMacro(0,1.)&&engine.capturePerformanceScene(1),"could not capture scene B");
+    engine.toggle(0,0);
+    engine.toggle(1,0);
+    engine.setViewBar(0);
+    engine.setPlaying(true);
+    check(engine.blendPerformanceScenes(.5),"could not blend performance scenes");
+    auto state=engine.snapshot();
+    check(state.playing&&std::abs(state.sequences[0].tracks[0].level-.7)<1.e-9,"scene morph stopped transport or changed the wrong value");
+    std::array<float,Block*2> block{};
+    float peak=0.f;
+    for(int count=0;count<64;++count){
+        engine.render(block.data());
+        for(float value:block)peak=std::max(peak,std::abs(value));
+    }
+    state=engine.snapshot();
+    check(peak>.15f&&peak<.252f&&state.mixPeak>1.f&&state.compressorReductionDb>0&&state.masterLimiterReductionDb>0,
+          "hot master bus did not pass through EQ, compression and the independent limiter");
+    const auto project=(directory/"rack-and-scenes.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    Engine restored;
+    check(restored.open(project,error),error.c_str());
+    state=restored.snapshot();
+    check(state.masterFx.enabled==engine.snapshot().masterFx.enabled&&state.masterFx.values==engine.snapshot().masterFx.values,
+          "project did not restore the Master rack");
+    check(restored.blendPerformanceScenes(0.)&&std::abs(restored.snapshot().sequences[0].tracks[0].level-.4)<1.e-9,
+          "project did not restore macros and their scene values");
+    const auto audio=(directory/"master-ceiling.wav").u8string();
+    check(restored.exportCurrentPatternWav(audio,error),error.c_str());
+    std::ifstream file(std::filesystem::u8path(audio),std::ios::binary);
+    file.seekg(44);
+    char data[3]{};
+    int32_t ceiling=0;
+    while(file.read(data,3)){
+        int32_t value=uint8_t(data[0])|(int32_t(uint8_t(data[1]))<<8)|(int32_t(uint8_t(data[2]))<<16);
+        if(value&0x800000)value|=~0xffffff;
+        ceiling=std::max(ceiling,std::abs(value));
+    }
+    check(ceiling>1250000&&ceiling<2120000,"the 24-bit WAV did not use the adjustable Master ceiling");
+}
+
+void testGroupBoundaryAndEditMeasure(){
+    Engine engine;
+    engine.setGroup(1);
+    engine.setSequenceBars(2);
+    engine.setGroup(0);
+    engine.setSequenceBars(4);
+    engine.setViewBar(2);
+    engine.setTempo(120);
+    engine.setPlaying(true);
+    std::array<float,Block*2> audio{};
+    engine.render(audio.data());
+    engine.setGroup(1);
+    for(int frames=Block;frames<8*Rate;frames+=Block)engine.render(audio.data());
+    auto state=engine.snapshot();
+    check(state.playing&&state.group==0&&state.playBar==3&&state.viewBar==2,"queued group cut the pattern early or moved the edit measure");
+    engine.render(audio.data());
+    state=engine.snapshot();
+    check(state.playing&&state.group==1&&state.playBar==0&&state.step==0,"queued group missed the first beat of the next cycle");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -1889,6 +1965,16 @@ int main(int argc,char**argv){try{
     check(midiCommandUsesGate(MidiCommandTarget::Shift)&&midiCommandUsesGate(MidiCommandTarget::Select)&&!midiCommandUsesGate(MidiCommandTarget::Browser),"MIDI command gate classification failed");
     bool commandPressed=false;check(midiCommandTransition(MidiButtonMode::Toggle,-1,0,commandPressed)&&!commandPressed,"first zero-valued toggle press was lost");check(midiCommandTransition(MidiButtonMode::Toggle,0,127,commandPressed)&&commandPressed,"127-valued toggle press was lost");check(!midiCommandTransition(MidiButtonMode::Toggle,127,127,commandPressed),"unchanged toggle value retriggered");check(midiCommandTransition(MidiButtonMode::Gate,0,127,commandPressed)&&commandPressed&&midiCommandTransition(MidiButtonMode::Gate,127,0,commandPressed)&&!commandPressed,"gate press/release decoding failed");
     MidiPadBinding padBinding{0,12};check(padBinding.matches(0,12)&&!padBinding.matches(0,13)&&!padBinding.matches(1,12),"learned pad matching failed");
+    SurfacePadBindings padBanks{};
+    learnMidiPad(padBanks,12,0,12);
+    learnMidiPad(padBanks,SurfacePads,0,12);
+    check(midiPadInBank(padBanks,0,0,12)==12&&midiPadInBank(padBanks,1,0,12)==SurfacePads&&
+          inferMidiPadBank(padBanks,0,12)==-1,"overlapping Maschine pad pages lost a binding");
+    learnMidiPad(padBanks,1,0,12);
+    check(!padBanks[12].matches(0,12)&&padBanks[SurfacePads].matches(0,12),"relearning a pad changed another page");
+    MidiPickup pickup;
+    check(!pickup.accept(100,.3)&&!pickup.accept(70,.3)&&pickup.accept(37,.3)&&pickup.accept(35,.3),
+          "absolute pot jumped before reaching its new target");
     auto dir=std::filesystem::absolute(argc>1?argv[1]:"test-output");std::filesystem::create_directories(dir);
     testSampleImport(dir);
     testSwingAndVariation(dir);
@@ -1919,6 +2005,8 @@ int main(int argc,char**argv){try{
     auto path=[&](const char* n){return (dir/n).u8string();};
     wav(path("mono.wav"),48000,1,300);wav(path("resample.wav"),44100,2,4410);wav(path("long.wav"),48000,2,48000);wav(path("unity.wav"),48000,2,48000,997,32760);wav(path("layer-low.wav"),48000,1,4800,220,1000);wav(path("layer-high.wav"),48000,1,4800,220,10000);rampWav(path("ramp.wav"),4800);wav(path("Bass_Loop_130BPM.wav"),48000,2,int(std::llround(48000.*240./130.)));std::filesystem::create_directories(dir/"packs"/"industrial"/"loops");auto nested=(dir/"packs"/"industrial"/"loops"/"extensible.wav").u8string();extensibleWav(nested,48000,2,4800);
     testPadClipboard(dir);
+    testMasterAndPerformanceMacros(dir);
+    testGroupBoundaryAndEditMeasure();
     Engine e;float block[Block*2];std::string error;
     e.render(block);for(float v:block)check(v==0,"empty engine is not silent");
     check(e.preview(path("mono.wav"),error),error.c_str());e.render(block);double previewEnergy=0;for(float value:block)previewEnergy+=value*value;

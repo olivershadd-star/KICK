@@ -64,6 +64,29 @@ struct QLinkTarget {
     int pad=0, slot=0, control=0;
     InsertEffect effect=InsertEffect::None;
 };
+enum class MasterControl {
+    InputGain, Low, Mid, MidFrequency, High,
+    Threshold, Ratio, Attack, Release, LimiterGain, Ceiling, LimiterRelease, Count
+};
+enum class MasterStage { Gain, Eq, Compressor, Limiter, Count };
+struct MasterSettings {
+    std::array<double,int(MasterControl::Count)> values{
+        .5,.5,.5,.5,.5,.5,.25,.25,.35,.5,.85,.35
+    };
+    std::array<bool,int(MasterStage::Count)> enabled{};
+    bool isDefault()const {
+        const MasterSettings defaults;
+        return values==defaults.values&&enabled==defaults.enabled;
+    }
+};
+struct PerformanceScene {
+    std::array<double,CustomQLinks> values;
+    PerformanceScene(){values.fill(-1.);}
+    bool hasValues()const {
+        return std::any_of(values.begin(),values.end(),[](double value){return value>=0.;});
+    }
+};
+double masterControlUnits(MasterControl control,double normalized);
 struct ProgramInfo {
     std::string name;
     ProgramType type=ProgramType::Drum;
@@ -462,6 +485,10 @@ struct Snapshot {
     std::array<SequenceData,Sequences> sequences{};
     std::array<ProgramInfo,Programs> programs{};
     std::array<SendReturn,SendBuses> returns{};
+    MasterSettings masterFx;
+    std::array<QLinkTarget,CustomQLinks> performanceMacros{};
+    std::array<PerformanceScene,2> performanceScenes{};
+    double sceneBlend=0.;
     MetronomeSettings metronome;
     int countInBeats=0;
     std::array<SongStep,MaxSongSteps> song{};
@@ -484,6 +511,7 @@ struct Snapshot {
     // mixPeak is the summed floating-point bus before the Master fader;
     // preLimiterPeak is after that fader; peak is the final limited output.
     float mixPeak=0,peak=0,preLimiterPeak=0,limiterReductionDb=0;
+    float compressorReductionDb=0,masterLimiterReductionDb=0;
     double playbackTempo(int index)const {
         return sequences[index].localTempo>0?sequences[index].localTempo:tempo;
     }
@@ -626,6 +654,12 @@ public:
     void setMetronome(MetronomeSettings settings);
     void setRecordArmed(bool armed);
     void setTempo(double); void setVolume(double);
+    void setMasterControl(MasterControl,double);
+    void setMasterStage(MasterStage,bool);
+    bool setPerformanceMacroTarget(int,QLinkTarget,int expectedProgram=-1);
+    bool setPerformanceMacro(int,double,bool relative=false,int automationStep=-1);
+    bool capturePerformanceScene(int);
+    bool blendPerformanceScenes(double);
     void setNoteRepeat(bool enabled,bool arpeggiator=false);
     void setRepeatDivision(int division);
     void setRepeatVoice(int pad,int semitones,bool held,int velocity=127);
@@ -668,7 +702,9 @@ private:
     int createSampleSlices(int pad,SampleSplitMode mode,int setting,const std::string& folder,int* program,std::string& error,
                            const std::vector<double>* markers=nullptr);
     bool exportWav(const std::string&,std::string& error,bool song);
+    bool setMappedQLink(int,double,bool,int,bool performance);
     bool loadLayerImpl(int pad,int layer,const std::string& path,std::string& error,bool resetEdit);
     struct Impl; std::unique_ptr<Impl> impl;
 };
+double qLinkValue(const Snapshot&,const QLinkTarget&);
 }

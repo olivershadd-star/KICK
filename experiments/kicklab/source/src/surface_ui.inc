@@ -21,7 +21,9 @@ const std::array<std::wstring,lab::MidiCommandCount> midiCommandLabels={
 };
 
 bool useCustomQLinks(int display){
-    return surface.displays[display].module==lab::DisplayModule::QLinks||engine.customQLinksEnabled();
+    const auto module=surface.displays[display].module;
+    if(module==lab::DisplayModule::LpdPage||module==lab::DisplayModule::Volume)return false;
+    return module==lab::DisplayModule::QLinks||engine.customQLinksEnabled();
 }
 int routingBus=0,routingSlot=0,routingParameter=0;
 void showSurfaceRouting(){
@@ -177,9 +179,9 @@ std::wstring qLinkName(const lab::QLinkTarget& target)const{
         return prefix+L"FX "+number(target.slot+1)+L" · "+wide(lab::insertParameterName(target.effect,target.control));
     return prefix+name;
 }
-void chooseQLinkTarget(int logical){
+void chooseQLinkTarget(int logical,bool lpd=false){
     const auto snapshot=engine.snapshot();
-    const int slot=qLinkBank*8+logical;
+    const int slot=(lpd?lpdPage-4:qLinkBank)*8+logical;
     using Parameter=lab::QLinkParameter;
     HMENU menu=CreatePopupMenu();
     if(!menu)return;
@@ -213,7 +215,10 @@ void chooseQLinkTarget(int logical){
     const UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
     DestroyMenu(menu);
     if(!choice||choice>targets.size())return;
-    if(engine.setQLinkTarget(slot,targets[choice-1],snapshot.program)){
+    const bool assigned=lpd?engine.setPerformanceMacroTarget(slot,targets[choice-1],snapshot.program):
+        engine.setQLinkTarget(slot,targets[choice-1],snapshot.program);
+    if(assigned){
+        if(lpd)lpdPickup[logical]={};
         markProjectDirty();paintSnapshotDirty=true;
         status=L"Q"+number(slot+1)+L" · "+qLinkName(targets[choice-1]);
     }else status=L"La cible a changé. Sélectionne à nouveau le paramètre.";
@@ -276,8 +281,14 @@ Box transportBox(int index)const{return {20+(index%4)*108,768+(index/4)*44,100,3
 Box brandPanelBox()const{return {1412,8,176,884};}
 Box brandHomeBox()const{return {1418,16,164,108};}
 Box brandControlBox()const{return {1418,138,164,494};}
-Box brandMacroBox(int macro)const{return {1427+(macro%2)*76,154+(macro/2)*67,66,58};}
-Box brandPushBox(int buttonIndex)const{return {1427+(buttonIndex%2)*76,430+(buttonIndex/2)*47,66,38};}
+Box brandPushBox(int pad)const{
+    return {1427+(pad/4)*76,154+(pad%4)*43,66,38};
+}
+Box brandMacroBox(int macro)const{
+    // The LPD8 beside the Maschine+ has K5–K8 on the left and K1–K4 on the right.
+    const int column=macro<4?1:0;
+    return {1427+column*76,340+(macro%4)*67,66,58};
+}
 Box brandMasterBox()const{return {1418,650,164,234};}
 Box sequencerPanelBox()const{return {778,466,456,368};}
 Box sequencerPreviousBarBox()const{return {938,476,26,28};}
@@ -316,7 +327,7 @@ void selectTrack(int track){
 void selectGroupBlock(int group){
     group=std::clamp(group,0,lab::Groups-1);const auto before=engine.snapshot();std::wstring prefix;
     if(duplicateSourceSequence>=0){engine.copySequence(duplicateSourceSequence,group);markProjectDirty();prefix=L"Pattern "+number(duplicateSourceSequence+1)+L" copié vers "+std::wstring(1,wchar_t(L'A'+group))+L". ";duplicateSourceSequence=-1;}
-    engine.setGroup(group);markProjectDirty();const auto after=engine.snapshot();padGroup=after.group;programSelected=after.sequences[group].program;selectPad(0);stepTrack=0;
+    engine.setGroup(group);markProjectDirty();const auto after=engine.snapshot();padGroup=after.group;programSelected=after.sequences[group].program;
     if(before.playing&&after.group!=group)status=prefix+L"Bloc "+std::wstring(1,wchar_t(L'A'+group))+L" en attente — changement à la fin du pattern courant.";
     else status=prefix+L"Pattern "+std::wstring(1,wchar_t(L'A'+group))+L" actif — Program : "+wide(after.programs[after.program].name)+L".";
 }
@@ -550,7 +561,8 @@ void enterStepMode(){
 }
 
 void selectStepBar(int bar){
-    const auto snapshot=engine.snapshot();const int maximum=std::max(0,snapshot.sequences[snapshot.sequence].bars-1);bar=std::clamp(bar,0,maximum);engine.setViewBar(bar);status=L"Step — mesure d'édition "+number(bar+1)+L" / "+number(maximum+1)+(stepFollow?L" · FOLLOW actif.":L" · transport indépendant.");
+    stepFollow=false;
+    const auto snapshot=engine.snapshot();const int maximum=std::max(0,snapshot.sequences[snapshot.sequence].bars-1);bar=std::clamp(bar,0,maximum);engine.setViewBar(bar);status=L"Step — mesure d'édition "+number(bar+1)+L" / "+number(maximum+1)+L" · transport indépendant.";
 }
 
 void selectStepTrack(int track){
@@ -677,6 +689,12 @@ void openPerformancePage(lab::DisplayModule module){
     if(module==lab::DisplayModule::Swing)status=L"SWING · P1 règle la mesure du décalage. 50 % est droit.";
 }
 
+void openVolume(bool velocity){
+    if(velocity){openFixedVelocity();return;}
+    openPerformancePage(lab::DisplayModule::Volume);
+    status=L"Volume master · P1 ou encodeur, par pas de 1 %.";
+}
+
 bool validMacroTarget(const lab::Snapshot& snapshot,const MacroTarget& target)const{
     return target.pad>=0&&target.slot>=0&&target.parameter>=0&&
         target.parameter<lab::insertParameterCount(snapshot.edits[target.pad].inserts[target.slot].effect);
@@ -690,6 +708,7 @@ void showMacros(int display){
 
 void startMacroLearn(int macro){
     midiLearnTarget=midiLearnPad=midiLearnCommand=lpdLearnPad=-1;
+    lpdLearnPage=-1;
     lpdLearnKnob=macro;
     status=L"MIDI LEARN M"+number(macro+1)+L" · tourne le potentiomètre du LPD8.";
 }
@@ -711,7 +730,8 @@ void moveMacroDrag(int y){
     const int delta=(macroDragY-y)/3;
     if(!delta)return;
     macroDragY-=delta*3;
-    setMacroValue(macroDrag,macroTargets[macroDrag].value+delta*.01);
+    if(lpdPage>=0)moveLpdPageControl(macroDrag,delta*.01);
+    else setMacroValue(macroDrag,macroTargets[macroDrag].value+delta*.01);
 }
 
 void showSampler(){
@@ -881,7 +901,7 @@ void setLoopPoint(int control,int bar){
 bool isSurfacePerformancePage(lab::DisplayModule module)const{
     return module==lab::DisplayModule::Macros||module==lab::DisplayModule::NoteRepeat||
            module==lab::DisplayModule::FixedVelocity||module==lab::DisplayModule::Swing||
-           module==lab::DisplayModule::Variation||module==lab::DisplayModule::Looper||module==lab::DisplayModule::Sampler||module==lab::DisplayModule::Metronome||module==lab::DisplayModule::LoopPoints;
+           module==lab::DisplayModule::Variation||module==lab::DisplayModule::Looper||module==lab::DisplayModule::Sampler||module==lab::DisplayModule::Metronome||module==lab::DisplayModule::LoopPoints||module==lab::DisplayModule::Volume;
 }
 
 void showSurfaceEvents(int display){
@@ -1003,6 +1023,32 @@ void showSurfaceEditOperations(){
     eraseSequence=snapshot.sequence;eraseTrack=std::clamp(stepTrack,0,lab::Pads-1);eraseStartStep=snapshot.viewBar*lab::Steps;eraseEndStep=std::min(snapshot.sequences[eraseSequence].bars*lab::Steps-1,eraseStartStep+lab::Steps-1);
     for(int display=0;display<lab::SurfaceDisplays;++display)surface.bindDisplay(display,lab::DisplayModule::EditOperations,0,0,display);
     surface.focusDisplay(0);status=L"Édition KICK — écran A : Copy/Delete Pad · écran B : Erase Notes par séquence, piste et plage.";
+}
+
+void toggleEditOperations(){
+    if(surface.displays[surface.focusedDisplay].module==lab::DisplayModule::EditOperations){
+        if(padMode==3)enterStepMode();
+        else showSurfaceHome();
+    }else{
+        duplicateSourceSequence=-1;
+        showSurfaceEditOperations();
+    }
+}
+
+void toggleDuplicate(){
+    if(duplicateSourceSequence>=0){
+        duplicateSourceSequence=-1;
+        status=L"Copie de pattern annulée.";
+    }else{
+        duplicateSourceSequence=engine.snapshot().sequence;
+        status=L"Duplicate · choisis le bloc de destination A–H.";
+    }
+}
+
+void toggleStepFollow(){
+    stepFollow=!stepFollow;
+    if(stepFollow)engine.setViewBar(engine.snapshot().playBar);
+    status=stepFollow?L"Follow actif · la mesure affichée suit le transport.":L"Follow coupé · mesure d'édition fixe.";
 }
 
 void selectEditOperationPad(int pad){
@@ -1336,7 +1382,8 @@ void handleAutomationCommand(bool clear){
 
 void setSurfaceQLink(int display,int knob,double ratio){
     if(display<0||display>=lab::SurfaceDisplays||knob<0||knob>=lab::SurfaceQLinks)return;
-    auto& binding=surface.displays[display];ratio=std::clamp(ratio,0.,1.);if(binding.module==lab::DisplayModule::Routing){setRoutingRatio(display,knob,ratio);return;}if(binding.module==lab::DisplayModule::Sample){setSurfaceProgramRatio(display,knob,ratio);return;}
+    auto& binding=surface.displays[display];ratio=std::clamp(ratio,0.,1.);if(binding.module==lab::DisplayModule::LpdPage){setLpdPageControl(engine.snapshot(),display*4+knob,ratio);return;}if(binding.module==lab::DisplayModule::Routing){setRoutingRatio(display,knob,ratio);return;}if(binding.module==lab::DisplayModule::Sample){setSurfaceProgramRatio(display,knob,ratio);return;}
+    if(binding.module==lab::DisplayModule::Volume){if(knob==0){engine.setVolume(ratio);markProjectDirty();}return;}
     if(binding.module==lab::DisplayModule::Keygroups){setKeyZoneRatio(knob,ratio);return;}
     if(binding.module==lab::DisplayModule::Events||(binding.module==lab::DisplayModule::Sequencer&&display==1)){
         setSurfaceEventRatio(display,knob,ratio);return;
@@ -1395,6 +1442,11 @@ void setSurfaceQLink(int display,int knob,double ratio){
 void turnSurfaceQLink(int display,int knob,int delta){
     if(display<0||display>=lab::SurfaceDisplays||knob<0||knob>=lab::SurfaceQLinks||!delta)return;
     auto& binding=surface.displays[display];
+    if(binding.module==lab::DisplayModule::LpdPage){moveLpdPageControl(display*4+knob,delta*.01);return;}
+    if(binding.module==lab::DisplayModule::Volume){
+        if(knob==0)setSurfaceQLink(display,0,engine.snapshot().volume+.01*delta);
+        return;
+    }
     if(binding.module==lab::DisplayModule::Keygroups){
         const auto snapshot=engine.snapshot();
         const double step=knob==0?1./(lab::Pads-1):1./127.;
@@ -1688,7 +1740,12 @@ bool surfaceWheel(int x,int y,int delta){
     for(int display=0;display<2;++display)for(int knob=0;knob<4;++knob)if(surfaceKnobBox(display,knob).contains(x,y)){
         surface.focusDisplay(display);dispatch({lab::SurfaceAction::QLinkTurn,knob,delta>0?1:-1,display});return true;
     }
-    for(int macro=0;macro<8;++macro)if(brandMacroBox(macro).contains(x,y)){setMacroValue(macro,macroTargets[macro].value+(delta>0?.01:-.01));return true;}
+    for(int macro=0;macro<8;++macro)if(brandMacroBox(macro).contains(x,y)){
+        const double change=delta>0?.01:-.01;
+        if(lpdPage>=0)moveLpdPageControl(macro,change);
+        else setMacroValue(macro,macroTargets[macro].value+change);
+        return true;
+    }
     for(int display=0;display<2;++display)if(surfaceDisplayBox(display).contains(x,y)){
         surface.focusDisplay(display);
         if(surface.displays[display].module==lab::DisplayModule::Menu)turnSurfaceMenu(delta);
@@ -1716,7 +1773,7 @@ bool surfaceClick(int x,int y,bool right){
                 selectedQLink=display*4+knob;
                 if(right){chooseQLinkTarget(selectedQLink);return true;}
             }
-            if(!right&&(custom||module==lab::DisplayModule::Routing||module==lab::DisplayModule::AudioTimeline||module==lab::DisplayModule::MidiProgram||module==lab::DisplayModule::Chords||module==lab::DisplayModule::Keygroups||module==lab::DisplayModule::Inserts||module==lab::DisplayModule::Sample||module==lab::DisplayModule::PadPerform||module==lab::DisplayModule::NextSequence||module==lab::DisplayModule::Song||module==lab::DisplayModule::Mixer||module==lab::DisplayModule::PadMixer||module==lab::DisplayModule::Tempo||module==lab::DisplayModule::EditOperations||module==lab::DisplayModule::Events||module==lab::DisplayModule::Sequencer||isSurfacePerformancePage(module))){
+            if(!right&&(custom||module==lab::DisplayModule::LpdPage||module==lab::DisplayModule::Routing||module==lab::DisplayModule::AudioTimeline||module==lab::DisplayModule::MidiProgram||module==lab::DisplayModule::Chords||module==lab::DisplayModule::Keygroups||module==lab::DisplayModule::Inserts||module==lab::DisplayModule::Sample||module==lab::DisplayModule::PadPerform||module==lab::DisplayModule::NextSequence||module==lab::DisplayModule::Song||module==lab::DisplayModule::Mixer||module==lab::DisplayModule::PadMixer||module==lab::DisplayModule::Tempo||module==lab::DisplayModule::EditOperations||module==lab::DisplayModule::Events||module==lab::DisplayModule::Sequencer||isSurfacePerformancePage(module))){
                 surfaceDragDisplay=display;surfaceDragKnob=knob;surfaceDragStartY=y;surfaceDragLastStep=0;SetCapture(window);
             }
             return true;
@@ -1724,6 +1781,17 @@ bool surfaceClick(int x,int y,bool right){
         if(!surfaceDisplayBox(display).contains(x,y))continue;
         surface.focusDisplay(display);
         auto& binding=surface.displays[display];
+        if(binding.module==lab::DisplayModule::LpdPage){
+            if(lpdPage>=6&&masterFxToggleBox(display).contains(x,y)){
+                const int stage=(lpdPage-6)*2+display;
+                engine.setMasterStage(lab::MasterStage(stage),!engine.snapshot().masterFx.enabled[stage]);
+                markProjectDirty();
+                return true;
+            }
+            if(right&&lpdPage>=4&&lpdPage<6)for(int row=0;row<4;++row)
+                if(surfaceMixerTrackBox(display,row).contains(x,y)){chooseQLinkTarget(display*4+row,true);break;}
+            return true;
+        }
         if(binding.module==lab::DisplayModule::QLinks){
             for(int row=0;row<4;++row){
                 if(!surfaceMixerTrackBox(display,row).contains(x,y))continue;
@@ -1988,7 +2056,7 @@ std::wstring futureCommandLabel(int index)const{
 void activateFutureCommand(int index){
     index=std::clamp(index,0,17);const auto context=futureContext();auto snapshot=engine.snapshot();
     if(context==FutureContext::Step){
-        if(index<4)selectStepBar(index);else if(index==4)selectStepBar(snapshot.viewBar-1);else if(index==5)selectStepBar(snapshot.viewBar+1);else if(index==6){stepFollow=!stepFollow;if(stepFollow)selectStepBar(snapshot.playBar);status=stepFollow?L"FOLLOW actif.":L"FOLLOW coupé : édition fixe.";}else if(index==7)showSequencerView();else if(index==8)copyCurrentBar();else if(index==9)pasteCurrentBar();else if(index==10)duplicateCurrentBar();else if(index==11)clearCurrentBar();else if(index==12)selectStepTrack(stepTrack-1);else if(index==13)selectStepTrack(stepTrack+1);else if(index==14)showSurfaceEvents(surface.focusedDisplay);else if(index==15)cycleRecordQuantize();else if(index==16)dispatch({lab::SurfaceAction::PlayPause});else showSurfaceHome();return;
+        if(index<4)selectStepBar(index);else if(index==4)selectStepBar(snapshot.viewBar-1);else if(index==5)selectStepBar(snapshot.viewBar+1);else if(index==6){stepFollow=!stepFollow;if(stepFollow)engine.setViewBar(snapshot.playBar);status=stepFollow?L"FOLLOW actif.":L"FOLLOW coupé : édition fixe.";}else if(index==7)showSequencerView();else if(index==8)copyCurrentBar();else if(index==9)pasteCurrentBar();else if(index==10)duplicateCurrentBar();else if(index==11)clearCurrentBar();else if(index==12)selectStepTrack(stepTrack-1);else if(index==13)selectStepTrack(stepTrack+1);else if(index==14)showSurfaceEvents(surface.focusedDisplay);else if(index==15)cycleRecordQuantize();else if(index==16)dispatch({lab::SurfaceAction::PlayPause});else showSurfaceHome();return;
     }
     if(context==FutureContext::Pattern){
         if(index==0){copiedPattern=snapshot.sequence;status=L"Pattern "+number(copiedPattern+1)+L" copié sans son kit.";}else if(index==1){if(copiedPattern<0)status=L"Aucun pattern à coller.";else {engine.copySequence(copiedPattern,snapshot.sequence);markProjectDirty();status=L"Pattern collé ; le kit de destination est conservé.";}}else if(index==2){copiedPattern=snapshot.sequence;duplicateSourceSequence=snapshot.sequence;status=L"Duplicate armé — choisis A–H.";}else if(index==3)clearCurrentPattern();else if(index==4){const int target=std::max(0,snapshot.sequence-1);if(snapshot.playing)engine.queueSequence(target);else engine.selectSequence(target);}else if(index==5){const int target=std::min(lab::Sequences-1,snapshot.sequence+1);if(snapshot.playing)engine.queueSequence(target);else engine.selectSequence(target);}else if(index==6){engine.queueSequence((snapshot.sequence+1)%lab::Sequences);}else if(index==7){if(snapshot.queuedSequence>=0)engine.selectSequence(snapshot.queuedSequence);else status=L"Aucun pattern en attente à sélectionner.";}
@@ -2012,6 +2080,7 @@ void activateFutureCommand(int index){
 }
 
 bool maschineClick(int x,int y,bool right){
+    if(clickRibbon(x,y,right))return true;
     for(int display=0;display<2;++display)for(int soft=0;soft<4;++soft)if(surfaceSoftButtonBox(display,soft).contains(x,y)){
         activateSurfaceSoft(display,soft,mixerBank);return true;
     }
@@ -2028,7 +2097,7 @@ bool maschineClick(int x,int y,bool right){
         case 8: if(right||surface.shift)project(true);else fileMenu();break;
         case 9: settingsMenu();break;
         case 10: handleAutomationCommand(right||surface.shift);break;
-        case 11: showMacros(surface.focusedDisplay);break;
+        case 11: if(surface.shift||right)showMacros(surface.focusedDisplay);else openLpdPage(lpdPage==5?5:4);break;
         }
         return true;
     }
@@ -2058,7 +2127,7 @@ bool maschineClick(int x,int y,bool right){
             else {showSurfaceNextSequence(surface.focusedDisplay);status=L"Pattern / Clip — sélection des séquences KICK.";}
         }
         else if(command==3){if(right||surface.shift)showSurfaceListEdit();else showSurfaceEvents(surface.focusedDisplay);}
-        else if(command==5){if(right||surface.shift)showSurfaceEditOperations();else {duplicateSourceSequence=engine.snapshot().sequence;status=L"Duplicate armé — clique maintenant sur A–H pour choisir le bloc de destination.";}}
+        else if(command==5){if(right||surface.shift)toggleEditOperations();else toggleDuplicate();}
         else if(command==6){selectLatch=!selectLatch;if(selectLatch)status=L"Select actif — choisis maintenant la piste avec un pad.";else status=L"Select relâché — piste "+number(stepTrack+1)+L".";}
         else if(command==7){soloLatch=!soloLatch;muteLatch=selectLatch=false;status=soloLatch?L"Solo actif — frappe un pad pour isoler sa piste.":L"Mode Solo relâché.";}
         else if(command==8){if(right||surface.shift)showSurfacePadMute();else {muteLatch=!muteLatch;soloLatch=selectLatch=false;status=muteLatch?L"Mute actif — frappe un pad pour couper sa piste.":L"Mode Mute relâché.";}}
@@ -2067,10 +2136,10 @@ bool maschineClick(int x,int y,bool right){
     }
     for(int command=0;command<18;++command)if(futureCommandBox(command).contains(x,y)){activateFutureCommand(command);return true;}
     for(int column=0;column<2;++column)for(int row=0;row<3;++row)if(smallControlBox(column,row).contains(x,y)){
-        if(column==0&&row==0){auto snapshot=engine.snapshot();engine.setVolume(std::clamp(snapshot.volume+(right?-.05:.05),0.,1.));markProjectDirty();status=L"Master Volume "+number(int(engine.snapshot().volume*100))+L" %.";}
+        if(column==0&&row==0)openVolume(surface.shift||right);
         else if(column==1&&row==0)openNoteRepeat();
         else if(column==0&&row==1)openPerformancePage(lab::DisplayModule::Swing);
-        else if(column==1&&row==1)status=L"LOCK · mémorisation de scène Maschine+ non portée dans KICK.";
+        else if(column==1&&row==1)captureRibbonScene(surface.shift||right?1:0);
         else if(column==0&&row==2)showSurfaceTempo(surface.focusedDisplay);
         else if(column==1&&row==2)dispatch({lab::SurfaceAction::TempoDelta,0,right?-1:1});
         else status=L"Commande Maschine+ réservée au portage KICK suivant.";
@@ -2085,8 +2154,8 @@ bool maschineClick(int x,int y,bool right){
         if(index==4)dispatch({lab::SurfaceAction::PlayPause});
         else if(index==0)restartPattern();
         else if(index==2){if(right||surface.shift)showSurfaceMetronome();else tapTempo();}
-        else if(index==1)showSurfaceEditOperations();
-        else if(index==3)cycleRecordQuantize();
+        else if(index==1)toggleEditOperations();
+        else if(index==3){if(padMode==3&&!right&&!surface.shift)toggleStepFollow();else cycleRecordQuantize();}
         else if(index==5){if(right||surface.shift)showSurfaceMetronome();else toggleRecord();}
         else if(index==6)dispatch({lab::SurfaceAction::Stop});
         else if(index==7){surface.shift=!surface.shift;status=surface.shift?L"SHIFT actif.":L"SHIFT relâché.";}
@@ -2120,7 +2189,15 @@ bool maschineClick(int x,int y,bool right){
     }
     for(int macro=0;macro<8;++macro)if(brandMacroBox(macro).contains(x,y)){
         selectedMacro=macro;
-        if(right){
+        if(lpdPage>=0){
+            if(right){
+                if(surface.shift)startMacroLearn(macro);
+                else if(lpdPage>=4&&lpdPage<6)chooseQLinkTarget(macro,true);
+                else openLpdPage(lpdPage);
+            }else if(lpdPageValue(engine.snapshot(),lpdPage,macro)>=0){
+                macroDrag=macro;macroDragY=y;SetCapture(window);
+            }
+        }else if(right){
             if(surface.shift)startMacroLearn(macro);
             else assignMacro(macro);
         }else if(validMacroTarget(engine.snapshot(),macroTargets[macro])){
@@ -2128,9 +2205,17 @@ bool maschineClick(int x,int y,bool right){
         }else showMacros(surface.focusedDisplay);
         return true;
     }
-    for(int buttonIndex=0;buttonIndex<8;++buttonIndex)if(brandPushBox(buttonIndex).contains(x,y)){if(right){lpdLearnPad=buttonIndex;status=L"LPD8 Learn — frappe le pad physique destiné au bloc "+std::wstring(1,wchar_t(L'A'+buttonIndex))+L".";}else selectGroupBlock(buttonIndex);return true;}
+    for(int buttonIndex=0;buttonIndex<8;++buttonIndex)if(brandPushBox(buttonIndex).contains(x,y)){
+        if(right&&surface.shift)chooseLpdPageLearn(buttonIndex);
+        else if(right){lpdLearnKnob=lpdLearnPage=-1;lpdLearnPad=buttonIndex;status=L"LPD8 Learn — frappe le pad physique destiné au bloc "+std::wstring(1,wchar_t(L'A'+buttonIndex))+L".";}
+        else if(surface.shift)openLpdPage(buttonIndex);
+        else selectGroupBlock(buttonIndex);
+        return true;
+    }
     if(brandMasterBox().contains(x,y)){
-        const auto box=brandMasterBox();auto snapshot=engine.snapshot();engine.setVolume(std::clamp((x-(box.x+12))/double(box.w-24),0.,1.));markProjectDirty();
+        const auto box=brandMasterBox();
+        if(y<box.y+94)openLpdPage(6);
+        else if(y>=box.y+112&&y<box.y+147){engine.setVolume(std::clamp((x-(box.x+12))/double(box.w-24),0.,1.));markProjectDirty();}
         return true;
     }
     return false;
@@ -2140,9 +2225,12 @@ void paintSurfaceKnob(HDC dc,int display,int knob,const lab::Snapshot& snapshot)
     const auto knobBox=surfaceKnobBox(display,knob);const int cx=knobBox.x+knobBox.w/2,cy=knobBox.y+22;
     double ratio=.5;bool assigned=false;
     const auto& binding=surface.displays[display];
-    const bool custom=binding.module==lab::DisplayModule::QLinks||snapshot.programs[snapshot.program].customQLinks;
+    const bool custom=binding.module==lab::DisplayModule::QLinks||
+        (binding.module!=lab::DisplayModule::LpdPage&&binding.module!=lab::DisplayModule::Volume&&snapshot.programs[snapshot.program].customQLinks);
     const int link=qLinkBank*8+display*4+knob;
     if(custom){ratio=lab::customQLinkValue(snapshot,link);assigned=ratio>=0;}
+    else if(binding.module==lab::DisplayModule::Volume){ratio=knob==0?snapshot.volume:.5;assigned=knob==0;}
+    else if(binding.module==lab::DisplayModule::LpdPage){ratio=lpdPageValue(snapshot,lpdPage,display*4+knob);assigned=ratio>=0.;}
     else if(binding.module==lab::DisplayModule::Routing){ratio=routingRatio(snapshot,display,knob);assigned=true;}
     else if(binding.module==lab::DisplayModule::Mixer){const auto& track=snapshot.sequences[snapshot.sequence].tracks[mixerTrackFor(display,knob)];ratio=mixerParameter==0?track.level:(track.pan+1.)*.5;assigned=true;}
     else if(binding.module==lab::DisplayModule::PadMixer){const auto& edit=snapshot.edits[padMixerPadFor(display,knob)];ratio=padMixerParameter==0?edit.gain*.5:(edit.pan+1.)*.5;assigned=true;}
@@ -2225,6 +2313,13 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
     round(dc,module,panel,focused?accent:line);
     round(dc,box,RGB(9,18,22),focused?accent:RGB(34,48,57));
     const auto& binding=surface.displays[display];
+    if(binding.module==lab::DisplayModule::LpdPage){paintLpdPage(dc,display,snapshot);return;}
+    if(binding.module==lab::DisplayModule::Volume){
+        text(dc,{box.x+14,box.y+13,box.w-28,28},L"VOLUME MASTER",14,accent,FW_SEMIBOLD);
+        text(dc,{box.x+14,box.y+72,box.w-28,56},number(int(std::lround(100.*snapshot.volume)))+L" %",32,ink,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        text(dc,{box.x+14,box.y+220,box.w-28,28},L"P1 OU ENCODEUR · 1 % PAR PAS",10,muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        return;
+    }
     if(binding.module==lab::DisplayModule::QLinks){
         const auto& program=snapshot.programs[snapshot.program];
         const auto mode=program.customQLinks?L"CUSTOM":L"ÉCRAN";
@@ -2677,6 +2772,7 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
 
 std::wstring surfaceSoftLabel(int display,int soft,const lab::Snapshot& snapshot)const{
     const auto module=surface.displays[display].module;
+    if(module==lab::DisplayModule::LpdPage)return lpdPageNames[display*4+soft];
     if(module==lab::DisplayModule::Routing)return (display==0?
         (surface.shift?std::array<std::wstring,4>{L"PISTE −",L"PISTE +",L"NOTES PATTERN",L"NOTES PISTE"}:
             std::array<std::wstring,4>{L"PISTE −",L"PISTE +",L"PROGRAM",L"PAD SOURCE"}):
@@ -2729,6 +2825,7 @@ std::wstring surfaceSoftLabel(int display,int soft,const lab::Snapshot& snapshot
 
 void activateSurfaceSoft(int display,int soft,int bank=-1){
     display=std::clamp(display,0,1);soft=std::clamp(soft,0,3);surface.focusDisplay(display);auto module=surface.displays[display].module;if(bank>=0){if(module==lab::DisplayModule::PadMixer)padMixerBank=std::clamp(bank,0,1);else mixerBank=std::clamp(bank,0,1);}
+    if(module==lab::DisplayModule::LpdPage){openLpdPage(display*4+soft);return;}
     if(module==lab::DisplayModule::Routing){routingSoft(display,soft);return;}
     if(module==lab::DisplayModule::QLinks){
         if(soft<2){
@@ -2847,7 +2944,7 @@ void activateSurfaceSoft(int display,int soft,int bank=-1){
         else if(soft==2)showSurfaceEvents(display);
         else {
             stepFollow=!stepFollow;
-            if(stepFollow)selectStepBar(engine.snapshot().playBar);
+            if(stepFollow)engine.setViewBar(engine.snapshot().playBar);
             status=stepFollow?L"Step FOLLOW actif — la page suit maintenant le transport.":L"Step FOLLOW coupé — la mesure d'édition reste fixe.";
         }
         return;
@@ -2901,17 +2998,18 @@ void paintMaschineControls(HDC dc,const lab::Snapshot& snapshot){
     hardwareButton(dc,utilityButtonBox(2),L"SÉQ",L"16 × 16",sequencerView,true);
 
     static const std::array<std::pair<const wchar_t*,const wchar_t*>,5> smallButtons={{
-        {L"VOLUME",L"Velocity"},{L"NOTE REPEAT",L"Arp"},{L"SWING",L"Position"},{L"LOCK",L"Non porté"},{L"TEMPO",L"Tune"}
+        {L"VOLUME",L"Velocity"},{L"NOTE REPEAT",L"Arp"},{L"SWING",L"Position"},{L"LOCK",L"CAP A / B"},{L"TEMPO",L"Tune"}
     }};
     hardwareButton(dc,smallControlBox(0,0),smallButtons[0].first,smallButtons[0].second);
     hardwareButton(dc,smallControlBox(1,0),smallButtons[1].first,smallButtons[1].second,snapshot.noteRepeat,true);
     hardwareButton(dc,smallControlBox(0,1),smallButtons[2].first,L"Pattern",surface.displays[surface.focusedDisplay].module==lab::DisplayModule::Swing,true);
-    hardwareButton(dc,smallControlBox(1,1),smallButtons[3].first,smallButtons[3].second,false,false);
+    hardwareButton(dc,smallControlBox(1,1),smallButtons[3].first,smallButtons[3].second,false,true);
     hardwareButton(dc,smallControlBox(0,2),smallButtons[4].first,smallButtons[4].second,surface.displays[surface.focusedDisplay].module==lab::DisplayModule::Tempo);
     text(dc,smallControlBox(1,2),number(int(snapshot.tempoAtBar(snapshot.sequence,snapshot.playing?snapshot.playBar:snapshot.viewBar)))+L" BPM",15,accent,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
 
     static const std::array<const wchar_t*,4> performance={L"PITCH / PAD EDIT",L"MOD",L"PERFORM / FX",L"NOTES"};
     for(int i=0;i<4;++i)hardwareButton(dc,performanceButtonBox(i),performance[i],i==1?L"Enveloppes":L"",false,true);
+    paintRibbon(dc,snapshot);
 
     for(int group=0;group<8;++group)hardwareButton(dc,groupBox(group),std::wstring(1,wchar_t(L'A'+group)),group==snapshot.queuedGroup?L"NEXT":L"",group==snapshot.group||group==snapshot.queuedGroup);
 
@@ -2977,7 +3075,7 @@ void paintMasterMeter(HDC dc,double value,double mixPeak,double preLimiterPeak,d
     text(dc,{master.x+8,master.y+136,master.w-16,16},L"MIX "+(mixDb<=-59.9?std::wstring(L"−∞"):decimal(mixDb,1)+L" dB"),8,mixDb>.001?RGB(255,95,90):(mixDb> -6?RGB(241,184,88):muted),FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     text(dc,{master.x+8,master.y+153,master.w-16,16},L"PRE "+(preDb<=-59.9?std::wstring(L"−∞"):decimal(preDb,1)+L" dB")+L"  OUT "+(outDb<=-59.9?std::wstring(L"−∞"):decimal(outDb,1)+L" dB"),7,preDb>.001?RGB(255,95,90):(preDb> -6?RGB(241,184,88):muted),FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     text(dc,{master.x+8,master.y+170,master.w-16,15},reductionDb>.05?L"LIMIT GR "+decimal(reductionDb,1)+L" dB":L"LIMIT GR 0.0 dB",8,reductionDb>3?RGB(255,133,103):(reductionDb>.05?RGB(241,184,88):muted),FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    const Box meter{master.x+12,master.y+194,master.w-24,16};round(dc,meter,RGB(20,26,34),line);const int lit=int((meter.w-4)*std::clamp((preDb+48.)/54.,0.,1.));if(lit>0)fill(dc,{meter.x+2,meter.y+3,lit,meter.h-6},preDb>.001?RGB(255,95,90):(preDb> -6?RGB(241,184,88):accent));const int zero=meter.x+2+int((meter.w-4)*(48./54.));fill(dc,{zero,meter.y-2,1,meter.h+4},ink);
+    const Box meter{master.x+12,master.y+194,master.w-24,16};round(dc,meter,RGB(20,26,34),line);const int lit=int((meter.w-4)*std::clamp((outDb+48.)/48.,0.,1.));if(lit>0)fill(dc,{meter.x+2,meter.y+3,lit,meter.h-6},outDb> -6?RGB(241,184,88):accent);fill(dc,{meter.x+meter.w-2,meter.y-2,1,meter.h+4},ink);
 }
 
 void paintBackdrop(HDC dc){
@@ -3000,9 +3098,10 @@ void paintBrandPanel(HDC dc,const lab::Snapshot& snapshot){
     text(dc,{identity.x+8,identity.y+82,identity.w-16,14},KICKLAB_VERSION,9,muted,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
 
     round(dc,controls,RGB(11,17,27),RGB(42,69,88));
-    for(int macro=0;macro<8;++macro){const auto box=brandMacroBox(macro);const int cx=box.x+box.w/2,cy=box.y+23;const auto& target=macroTargets[macro];HBRUSH brush=CreateSolidBrush(themeButtons);HPEN edge=CreatePen(PS_SOLID,2,target.pad>=0?accent:line);auto oldB=SelectObject(dc,brush),oldP=SelectObject(dc,edge);Ellipse(dc,cx-15,cy-15,cx+15,cy+15);SelectObject(dc,oldB);SelectObject(dc,oldP);DeleteObject(brush);DeleteObject(edge);const double angle=(-135.+270.*std::clamp(target.value,0.,1.))*3.141592653589793/180.;HPEN marker=CreatePen(PS_SOLID,2,target.pad>=0?accent:muted);oldP=SelectObject(dc,marker);MoveToEx(dc,cx,cy,nullptr);LineTo(dc,cx+int(std::cos(angle)*11),cy+int(std::sin(angle)*11));SelectObject(dc,oldP);DeleteObject(marker);text(dc,{box.x,box.y+40,box.w,14},L"M"+number(macro+1),8,target.pad>=0?ink:muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+    for(int macro=0;macro<8;++macro){const auto box=brandMacroBox(macro);const int cx=box.x+box.w/2,cy=box.y+23;const auto& target=macroTargets[macro];const double value=lpdPage>=0?lpdPageValue(snapshot,lpdPage,macro):target.value;const bool assigned=lpdPage>=0?value>=0.:target.pad>=0;HBRUSH brush=CreateSolidBrush(themeButtons);HPEN edge=CreatePen(PS_SOLID,2,assigned?accent:line);auto oldB=SelectObject(dc,brush),oldP=SelectObject(dc,edge);Ellipse(dc,cx-15,cy-15,cx+15,cy+15);SelectObject(dc,oldB);SelectObject(dc,oldP);DeleteObject(brush);DeleteObject(edge);const double angle=(-135.+270.*std::clamp(value,0.,1.))*3.141592653589793/180.;HPEN marker=CreatePen(PS_SOLID,2,assigned?accent:muted);oldP=SelectObject(dc,marker);MoveToEx(dc,cx,cy,nullptr);LineTo(dc,cx+int(std::cos(angle)*11),cy+int(std::sin(angle)*11));SelectObject(dc,oldP);DeleteObject(marker);text(dc,{box.x,box.y+40,box.w,14},L"M"+number(macro+1),8,assigned?ink:muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
     for(int buttonIndex=0;buttonIndex<8;++buttonIndex){const auto box=brandPushBox(buttonIndex);round(dc,box,buttonIndex==snapshot.group?accent:themeButtons,line);text(dc,box,std::wstring(1,wchar_t(L'A'+buttonIndex)),9,buttonIndex==snapshot.group?RGB(8,18,22):muted,FW_BOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
 
     round(dc,master,RGB(11,17,27),RGB(42,69,88));text(dc,{master.x+8,master.y+18,master.w-16,24},L"MASTER",13,ink,FW_BOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);text(dc,{master.x+8,master.y+50,master.w-16,28},L"●",24,accent,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    if(lpdPage>=0)text(dc,{controls.x+8,controls.y+465,controls.w-16,16},lpdPageNames[lpdPage],10,accent,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     paintMasterMeter(dc,snapshot.volume,snapshot.mixPeak,snapshot.preLimiterPeak,snapshot.peak,snapshot.limiterReductionDb);
 }

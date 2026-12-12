@@ -32,7 +32,49 @@ struct MidiPadBinding {
     }
 };
 
-enum class MidiMessageKind { None, Note, ControlChange };
+using SurfacePadBindings = std::array<MidiPadBinding, SurfaceMidiPads>;
+
+inline int midiPadInBank(const SurfacePadBindings& bindings, int bank, int channel, int note) {
+    const int first = bank * SurfacePads;
+    for (int pad = 0; pad < SurfacePads; ++pad)
+        if (bindings[first + pad].matches(channel, note)) return first + pad;
+    return -1;
+}
+
+inline void learnMidiPad(SurfacePadBindings& bindings, int index, int channel, int note) {
+    const int first = (index / SurfacePads) * SurfacePads;
+    for (int pad = first; pad < first + SurfacePads; ++pad)
+        if (bindings[pad].matches(channel, note)) bindings[pad] = {};
+    bindings[index] = {channel, note};
+}
+
+// Only an unambiguous note can identify a different hardware pad page.
+inline int inferMidiPadBank(const SurfacePadBindings& bindings, int channel, int note) {
+    int matched = -1;
+    for (int bank = 0; bank < SurfaceGroups; ++bank) {
+        const int pad = midiPadInBank(bindings, bank, channel, note);
+        if (pad < 0) continue;
+        if (matched >= 0) return -1;
+        matched = pad;
+    }
+    return matched;
+}
+
+struct MidiPickup {
+    int previous = -1;
+    bool caught = false;
+
+    bool accept(int incoming, double target) {
+        const int rounded = int(std::clamp(target, 0., 1.) * 127. + .5);
+        if (!caught)
+            caught = incoming == rounded || (previous >= 0 &&
+                std::min(previous, incoming) <= rounded && rounded <= std::max(previous, incoming));
+        previous = incoming;
+        return caught;
+    }
+};
+
+enum class MidiMessageKind { None, Note, ControlChange, PitchBend };
 enum class MidiButtonMode { Momentary=0, Toggle=1, Gate=2 };
 
 enum class MidiCommandTarget {
@@ -124,6 +166,19 @@ inline int midiEncoderDelta(MidiCcMode mode, int previous, int value) {
     return midiCcDelta(mode, value);
 }
 
+inline int maschineTemplateKnob(int cc) {
+    if(cc>=70&&cc<=77)return cc-70;
+    if(cc>=108&&cc<=115)return 8+cc-108;
+    return -1;
+}
+
+inline int maschineTemplateSoftButton(int cc) {
+    if(cc>=22&&cc<=29)return cc-22;
+    if(cc>=60&&cc<=63)return 8+cc-60;
+    if(cc>=66&&cc<=69)return 12+cc-66;
+    return -1;
+}
+
 // Logical KICK commands. Windows mouse, keyboard and MIDI adapters all emit
 // these events instead of talking directly to the audio engine.
 enum class SurfaceAction {
@@ -189,7 +244,9 @@ enum class DisplayModule {
     QLinks,
     Routing,
     Metronome,
-    LoopPoints
+    LoopPoints,
+    LpdPage,
+    Volume
 };
 
 // A display is only a view onto the shared engine state. Two bindings can show

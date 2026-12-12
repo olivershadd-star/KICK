@@ -13,19 +13,23 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.3
+## Version 1.1.4
 
 ### Français
 
-- KICK libère la surface MIDI précédente avant de basculer entre les ports **Maschine+ MIDI** et **Maschine+ Virtual**. Si le pilote refuse le mode de réception habituel, KICK essaie la livraison MIDI par la fenêtre Windows. Les erreurs indiquent le port, l’étape et le code WinMM.
-- Un ancien profil portable vide ne masque plus un profil renseigné dans AppData. La réception MIDI et la fermeture du logiciel ne réécrivent plus les mappings. Les nouveaux enregistrements conservent une copie `.bak` des assignations précédentes.
-- **SETTINGS → Récupérer les profils MIDI** recherche les profils manquants de Maschine+ et LPD8 dans les sauvegardes, les anciens dossiers KICK et la Corbeille de l’utilisateur. Le message indique les fichiers retrouvés.
+- Les notes communes à plusieurs pages Maschine+ restent attribuées à chaque page. KICK reconnaît les deux banques de CC du template montré dans le guide et conserve la priorité des assignations MIDI Learn. Une note unique peut identifier sa page, tandis que le bloc actif départage les notes partagées.
+- L’Akai LPD8 garde ses blocs en mode **Note**. En **CC**, ses pads peuvent appeler les vues **Mix 1–8**, **Mix 9–16**, **FX Pad 1–2**, **FX Pad 3–4**, deux pages de macros libres et deux pages **FX Master**. Les potards absolus reprennent la commande quand ils atteignent sa valeur.
+- Le rack master ajoute gain, égaliseur, compresseur et limiteur réglable, avec bypass indépendant. Le vu-mètre principal affiche la sortie, avec la somme et le niveau avant le limiteur de sécurité indiqués séparément. Le rack est sauvegardé dans le projet et utilisé par l’export WAV.
+- Le ruban **CAP A / CAP B** rappelle les deux états des macros libres pendant la lecture. **Lock** capture A et **Shift + Lock** capture B. Son affectation CC ou Pitch Bend est sauvegardée dans le profil MIDI. Les deux états font partie du projet.
+- Le choix manuel d’une mesure en Step suspend Follow. Erase et Duplicate peuvent être quittés avec leur propre bouton. Le browser protège le kit actif pendant l’enchaînement vers un autre bloc. L’enregistrement d’un projet remplace le fichier précédent après l’écriture complète.
 
 ### English
 
-- KICK releases the previous surface before switching between **Maschine+ MIDI** and **Maschine+ Virtual**. If the driver rejects standard MIDI callbacks, KICK tries WinMM window-message delivery. Errors include the port, the failing stage and the WinMM code.
-- A legacy empty portable profile can no longer hide a populated AppData profile. Receiving MIDI and closing KICK do not rewrite mappings. Saving keeps a `.bak` copy of the previous assignments.
-- **SETTINGS → Récupérer les profils MIDI** searches for missing Maschine+ and LPD8 profiles in backups, older KICK folders and the current user's Recycle Bin. The result shows the files it found.
+- Notes shared by Maschine+ pages keep their assignments in each page. KICK recognises the two CC banks shown in the guide, while learned bindings take priority. An unambiguous note can identify its hardware page, and the active block resolves shared notes.
+- In **Note** mode, the Akai LPD8 selects blocks. In **CC** mode, its pads can open **Mix 1–8**, **Mix 9–16**, **Pad FX 1–2**, **Pad FX 3–4**, two custom macro pages and two master effects pages. Absolute knobs pick up the current parameter value before making changes.
+- The master rack adds input gain, EQ, compressor and an adjustable limiter, each with a bypass. The main meter shows the output, with separate readings for the summed mix and the level before the safety limiter. Projects retain the rack and WAV export uses it.
+- The **CAP A / CAP B** ribbon blends two states of the custom macros during playback. **Lock** captures A and **Shift + Lock** captures B. The CC or Pitch Bend binding is stored in the MIDI profile. Both scenes are stored in the project.
+- Choosing a measure in Step pauses Follow. Press Erase or Duplicate again to leave its mode. The browser protects the active kit while a different block is queued. A project replaces the previous file after the new copy has been written.
 <!-- release-summary:end -->
 
 ## Français
@@ -51,6 +55,21 @@ Copie le dossier entier `KICK Lab.vst3` dans `C:\Program Files\Common Files\VST3
 
 En **PAD MODE**, les notes MIDI **36–51** jouent les seize pads. **SETTINGS → Suivre le transport hôte** relie le pattern actif au tempo et au transport de Live. Décoche cette option pour jouer un **Song** depuis KICK. Le paramètre **Master** est automatisable. Pour retrouver les sons d’un Set, garde leurs fichiers WAV accessibles. La banque par défaut du VST3 se trouve dans `%LOCALAPPDATA%\KICKLab\samples`.
 
+### Pages LPD8, rack master et ruban
+
+En **Note**, les pads du LPD8 sélectionnent les blocs. Pour apprendre une page **CC**, maintiens **Shift**, fais un clic droit sur le pad correspondant dans la colonne LPD8, choisis le mode du bouton, puis frappe le pad physique en mode CC. Réserve des CC distincts pour les huit pads et les huit potards. À la souris, **Shift + clic** ouvre une page. Les huit boutons au-dessus des écrans permettent ensuite d’en changer.
+
+| Pad | Commandes de M1 à M8 |
+| --- | --- |
+| **A / B** | Volumes 1–8 / 9–16 du bloc actif |
+| **C / D** | Effets 1–2 / 3–4 du pad sélectionné |
+| **E / F** | Macros libres. Clic droit sur une ligne pour choisir sa cible. |
+| **G / H** | Gain et EQ / Compresseur et limiteur du master |
+
+Clique sur l’en-tête **MASTER** pour ouvrir le rack. Active les traitements voulus en bas des écrans. Les valeurs **MIX**, **PRE** et **OUT** permettent de localiser une crête. **OUT** indique la sortie après le limiteur de sécurité.
+
+Le ruban sous **PITCH / MOD / PERFORM / NOTES** interpole les valeurs des macros E–F. Règle-les, clique sur **CAP A**, règle ton deuxième état puis clique sur **CAP B**. Glisse sur le ruban à la souris ou utilise son clic droit pour apprendre le CC ou le Pitch Bend de la Maschine+.
+
 ## English
 
 KICK Lab is an independent Windows port based on the published **Behringer KICK (Music Tribe)** source. The project grew from the AudIO engine to playable pads, sample editing, sequencing and VST3. This repository hosts official ANKS Labs releases. Earlier builds, guides and development work are available in the [development archive](https://github.com/olivershadd-star/Berhinger-Kick).
@@ -73,6 +92,14 @@ KICK Lab is an independent Windows port based on the published **Behringer KICK 
 Copy the whole `KICK Lab.vst3` folder to `C:\Program Files\Common Files\VST3` or Live’s custom VST3 folder. Enable that folder in **Preferences → Plug-ins**, rescan, and drag KICK Lab onto a MIDI track.
 
 In **PAD MODE**, MIDI notes **36–51** play the sixteen pads. **SETTINGS → Suivre le transport hôte** links the active pattern to Live’s transport and tempo. Clear it to run a **Song** from KICK. The host can automate **Master**. Keep the referenced WAV files available when reopening a Set. The VST3 library defaults to `%LOCALAPPDATA%\KICKLab\samples`.
+
+### LPD8 pages, master rack and ribbon
+
+In **Note** mode, the LPD8 pads select blocks. To learn a **CC** page, hold **Shift**, right-click its pad in the LPD8 column, choose the button type, and press the physical pad in CC mode. Give pads and knobs separate CC numbers. **Shift-click** opens a page with the mouse. The eight buttons above the displays then switch between pages.
+
+Pads **A–B** open the two mixers, **C–D** open the selected pad’s four FX slots, **E–F** open custom macros, and **G–H** open the master rack. Right-click a custom macro row to assign it. Knobs pick up the value on the new page before changing it.
+
+Click the **MASTER** heading to open the rack and enable stages at the bottom of the displays. **MIX** shows the summed bus, **PRE** shows the level before the safety limiter, and **OUT** shows the output. Use **CAP A** and **CAP B** to capture two settings of the E–F macros. Drag the ribbon to blend them, or right-click it to learn a Maschine+ CC or Pitch Bend control.
 
 ## Contrôleurs / Controllers
 

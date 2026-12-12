@@ -40,7 +40,10 @@ auto linkParameter(State& state,const QLinkTarget& target){
 
 double customQLinkValue(const Snapshot& snapshot,int index){
     if(index<0||index>=CustomQLinks)return -1;
-    const auto& target=snapshot.programs[snapshot.program].qLinks[index];
+    return qLinkValue(snapshot,snapshot.programs[snapshot.program].qLinks[index]);
+}
+double qLinkValue(const Snapshot& snapshot,const QLinkTarget& target){
+    if(!validQLinkTarget(target))return -1;
     const auto binding=linkParameter(snapshot,target);
     return binding.value?(*binding.value-binding.minimum)/(binding.maximum-binding.minimum):-1;
 }
@@ -65,10 +68,29 @@ bool Engine::setQLinkTarget(int index,QLinkTarget target,int expectedProgram){
     return true;
 }
 bool Engine::setCustomQLink(int index,double value,bool relative,int automationStep){
+    return setMappedQLink(index,value,relative,automationStep,false);
+}
+bool Engine::setPerformanceMacroTarget(int index,QLinkTarget target,int expectedProgram){
+    if(index<0||index>=CustomQLinks||!validQLinkTarget(target))return false;
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    auto& state=impl->state;
+    if(expectedProgram>=0&&state.program!=expectedProgram)return false;
+    if(target.parameter!=QLinkParameter::None&&!linkParameter(state,target).value)return false;
+    state.performanceMacros[index]=target;
+    for(auto& scene:state.performanceScenes)scene.values[index]=-1.;
+    return true;
+}
+bool Engine::setPerformanceMacro(int index,double value,bool relative,int automationStep){
+    return setMappedQLink(index,value,relative,automationStep,true);
+}
+bool Engine::setMappedQLink(int index,double value,bool relative,int automationStep,bool performance){
     if(index<0||index>=CustomQLinks||!std::isfinite(value))return false;
     std::scoped_lock lock(impl->mutex,impl->audioMutex);
     auto& state=impl->state;
-    const auto& target=state.programs[state.program].qLinks[index];
+    const auto& target=performance?state.performanceMacros[index]:state.programs[state.program].qLinks[index];
+    return impl->applyQLink(target,value,relative,automationStep);
+}
+bool Engine::Impl::applyQLink(const QLinkTarget& target,double value,bool relative,int automationStep){
     const auto binding=linkParameter(state,target);
     if(!binding.value)return false;
 
@@ -89,19 +111,43 @@ bool Engine::setCustomQLink(int index,double value,bool relative,int automationS
             auto& points=parameter==QLinkParameter::TrackLevel?lane.level:lane.pan;
             points.set(step,int(std::lround(normalized*AutomationResolution)));
         }
-        impl->clearPadMeters(pad);
+        clearPadMeters(pad);
     }else if(parameter==QLinkParameter::Master){
         state.preLimiterPeak=state.peak=state.limiterReductionDb=0;
-        impl->preMeterHold=impl->outMeterHold=0;
+        preMeterHold=outMeterHold=0;
     }else{
         const auto& edit=state.edits[pad];
-        impl->banks[state.program][pad].edit=impl->players[pad]->edit=edit;
+        banks[state.program][pad].edit=players[pad]->edit=edit;
         if(parameter==QLinkParameter::Insert){
-            impl->players[pad]->effects->setEffectParameter(target.slot,target.control,float(normalized));
-            impl->appliedEffectAutomation[pad][target.slot][target.control]=-2;
+            players[pad]->effects->setEffectParameter(target.slot,target.control,float(normalized));
+            appliedEffectAutomation[pad][target.slot][target.control]=-2;
             writeEffectPoint(sequence,pad,target.slot,target.control,step,normalized);
         }
-        impl->clearPadMeters(pad);
+        clearPadMeters(pad);
     }
     return true;
+}
+
+bool Engine::capturePerformanceScene(int index){
+    if(index<0||index>=2)return false;
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    auto& state=impl->state;
+    auto& scene=state.performanceScenes[index];
+    for(int macro=0;macro<CustomQLinks;++macro)
+        scene.values[macro]=std::clamp(qLinkValue(state,state.performanceMacros[macro]),-1.,1.);
+    return scene.hasValues();
+}
+
+bool Engine::blendPerformanceScenes(double ratio){
+    if(!std::isfinite(ratio))return false;
+    ratio=std::clamp(ratio,0.,1.);
+    std::scoped_lock lock(impl->mutex,impl->audioMutex);
+    auto& state=impl->state;
+    bool applied=false;
+    for(int macro=0;macro<CustomQLinks;++macro){
+        const double a=state.performanceScenes[0].values[macro],b=state.performanceScenes[1].values[macro];
+        if(a>=0.&&b>=0.)applied|=impl->applyQLink(state.performanceMacros[macro],a+(b-a)*ratio,false,-1);
+    }
+    if(applied)state.sceneBlend=ratio;
+    return applied;
 }

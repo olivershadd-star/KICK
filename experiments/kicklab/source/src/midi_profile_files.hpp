@@ -34,7 +34,7 @@ inline bool hasSettings(const std::string& contents){
     std::string format;
     int version=0;
     if(!(input>>format>>version))return false;
-    bool lpd=format=="KICKLPD8"&&version==1;
+    const bool lpd=format=="KICKLPD8"&&(version==1||version==2);
     if(!lpd&&(format!="KICKMIDI"||version<1||version>6))return false;
     std::string line;
     while(std::getline(input,line)){
@@ -42,6 +42,12 @@ inline bool hasSettings(const std::string& contents){
         char type='Q';
         int index=0,channel=-1,number=-1,kind=1,slot=-1;
         if(lpd||version>=2)record>>type;
+        if(!lpd&&type=='R'){
+            int kind=0;
+            if(record>>channel>>number>>kind)
+                if(channel>=0&&channel<=15&&number>=0&&number<=127&&(kind==2||kind==3))return true;
+            continue;
+        }
         record>>index;
         if(type=='C')record>>kind;
         if(!(record>>channel>>number))continue;
@@ -49,6 +55,8 @@ inline bool hasSettings(const std::string& contents){
             if(kind>0&&channel>=0&&number>=0)return true;
         }else if(type=='P'){
             if(channel!=0||number!=36+index)return true;
+        }else if(type=='C'){
+            if(channel>=0&&number>=0)return true;
         }else if(type=='K'&&record>>slot){
             if(channel!=0||number!=1+index||slot>=0)return true;
         }
