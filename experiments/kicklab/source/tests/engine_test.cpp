@@ -1757,6 +1757,63 @@ void testKickProjectImport(const std::filesystem::path& directory,const std::fil
           "malformed XML changed the existing session");
 }
 
+void testPadClipboard(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto sample=(directory/"layer-low.wav").u8string();
+    const auto layer=(directory/"layer-high.wav").u8string();
+    check(!engine.pastePadFromClipboard(3,error),"Paste Pad accepted an empty clipboard");
+    check(engine.load(0,sample,error),error.c_str());
+    check(engine.loadLayer(0,1,layer,error),error.c_str());
+    engine.setLayerVelocityRange(0,0,1,63);
+    engine.setLayerVelocityRange(0,1,64,127);
+    engine.setLayerReverse(0,1,true);
+    auto edit=engine.snapshot().edits[0];
+    edit.gain=.73;
+    edit.pan=-.2;
+    edit.attack=.004;
+    edit.inserts[2]=defaultInsertState(InsertEffect::Fracture);
+    engine.setEdit(0,edit);
+    engine.insertStepEvent(0,0,false);
+    float block[Block*2]{};
+    engine.triggerVelocity(0,0,100);
+    engine.render(block); // The second layer now belongs to the active player.
+    check(engine.copyPadToClipboard(0),"COPY PAD could not capture A1");
+    engine.setPadLevel(0,.35);
+
+    engine.setPlaying(true);
+    engine.setGroup(1);
+    check(!engine.pastePadFromClipboard(3,error),"Paste Pad overwrote A during a queued switch to B");
+    engine.stop();
+    engine.setGroup(1);
+    check(engine.load(3,layer,error),error.c_str());
+    engine.insertStepEvent(3,4,false);
+    check(engine.pastePadFromClipboard(3,error),error.c_str());
+    auto state=std::make_unique<Snapshot>();
+    engine.snapshotInto(*state);
+    check(state->group==1&&state->layers[3][0].path==sample&&
+          state->layers[3][1].path==layer&&state->layers[3][1].reverse&&
+          state->layers[3][0].velocityEnd==63&&state->layers[3][1].velocityStart==64&&
+          state->edits[3].gain==.73&&state->edits[3].pan==-.2&&state->edits[3].attack==.004&&
+          state->edits[3].inserts[2].effect==InsertEffect::Fracture,
+          "Cross-Program Paste Pad lost the captured sound or edits");
+    check(state->sequences[1].drum[3][4]&&!state->sequences[1].drum[3][0],
+          "Paste Pad altered the destination pattern");
+    engine.triggerVelocity(3,0,100);
+    engine.render(block);
+    check(std::any_of(std::begin(block),std::end(block),[](float s){return std::abs(s)>1e-4f;}),
+          "The layer that was active in A did not play in B");
+    engine.setGroup(0);
+    check(engine.snapshot().edits[0].gain==.35,"Pasting the captured pad changed A1");
+
+    const auto project=(directory/"pad-clipboard.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    check(engine.open(project,error),error.c_str());
+    check(!engine.pastePadFromClipboard(3,error),"Opening a project retained the old clipboard");
+    engine.setGroup(1);
+    check(engine.snapshot().edits[3].gain==.73,"Saving and opening lost the pasted pad");
+}
+
 void testVst3AudioBridge(const std::filesystem::path& directory){
     const auto sample=(directory/"host-kick.wav").u8string();
     wav(sample,Rate,1,4096);
@@ -1861,6 +1918,7 @@ int main(int argc,char**argv){try{
     testLibraryManagement(dir);
     auto path=[&](const char* n){return (dir/n).u8string();};
     wav(path("mono.wav"),48000,1,300);wav(path("resample.wav"),44100,2,4410);wav(path("long.wav"),48000,2,48000);wav(path("unity.wav"),48000,2,48000,997,32760);wav(path("layer-low.wav"),48000,1,4800,220,1000);wav(path("layer-high.wav"),48000,1,4800,220,10000);rampWav(path("ramp.wav"),4800);wav(path("Bass_Loop_130BPM.wav"),48000,2,int(std::llround(48000.*240./130.)));std::filesystem::create_directories(dir/"packs"/"industrial"/"loops");auto nested=(dir/"packs"/"industrial"/"loops"/"extensible.wav").u8string();extensibleWav(nested,48000,2,4800);
+    testPadClipboard(dir);
     Engine e;float block[Block*2];std::string error;
     e.render(block);for(float v:block)check(v==0,"empty engine is not silent");
     check(e.preview(path("mono.wav"),error),error.c_str());e.render(block);double previewEnergy=0;for(float value:block)previewEnergy+=value*value;

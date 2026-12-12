@@ -564,6 +564,8 @@ public:
     bool assignProgramToSequence(int sequence,int program);
     bool setKeyZone(int pad,KeyZone zone);
     bool copyProgramPad(int sourcePad,int destinationPad,std::string& error);
+    bool copyPadToClipboard(int sourcePad);
+    bool pastePadFromClipboard(int destinationPad,std::string& error);
     bool deleteProgramPad(int pad);
     int eraseNotes(int sequence,int track,int firstStep,int lastStep);
     void setProgramPadColor(int pad,int color,bool allPads=false);

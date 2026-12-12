@@ -180,7 +180,7 @@ public:
     int padMode=0,padGroup=0,stepTrack=0,eventStep=0,listEditRow=0,colorSelection=3,mixerBank=0,mixerParameter=0,padMixerBank=0,padMixerParameter=0,duplicateSourceSequence=-1;
     int editSourcePad=0,editDestinationPad=1,editPadRole=0,eraseSequence=0,eraseTrack=0,eraseStartStep=0,eraseEndStep=15;
     bool colorAllPads=false,selectLatch=false,soloLatch=false,muteLatch=false,recordArmed=false,automationWrite=false,projectDirty=false,sequencerView=false,stepFollow=false;int recordQuantize=16;
-    int copiedBarSequence=-1,copiedBar=-1,copiedPattern=-1,copiedPad=-1,copiedPadProgram=-1,copiedKitProgram=-1;
+    int copiedBarSequence=-1,copiedBar=-1,copiedPattern=-1,copiedKitProgram=-1;
     COLORREF themeBackground=bg,themeButtons=RGB(28,34,45),themePads=RGB(132,161,250);ULONG_PTR gdiplusToken=0;Gdiplus::Image* wallpaperImage=nullptr;
     std::unique_ptr<lab::Snapshot> paintSnapshot=std::make_unique<lab::Snapshot>();bool paintSnapshotDirty=true;
     explicit App(lab::HostedEditor* editor=nullptr)
@@ -596,7 +596,7 @@ public:
         surface=lab::SurfaceState{};selected=tab=padGroup=stepTrack=eventStep=listEditRow=mixerBank=mixerParameter=padMixerBank=padMixerParameter=0;colorSelection=3;colorAllPads=false;duplicateSourceSequence=-1;padMode=0;
         engine.setRecordArmed(false);
         selectLatch=soloLatch=muteLatch=recordArmed=automationWrite=sequencerView=stepFollow=false;songChoice=songSelected=programSelected=0;songRepeats=1;
-        editSourcePad=0;editDestinationPad=1;editPadRole=0;eraseSequence=eraseTrack=eraseStartStep=0;eraseEndStep=15;copiedBarSequence=copiedBar=copiedPattern=copiedPad=copiedPadProgram=copiedKitProgram=-1;
+        editSourcePad=0;editDestinationPad=1;editPadRole=0;eraseSequence=eraseTrack=eraseStartStep=0;eraseEndStep=15;copiedBarSequence=copiedBar=copiedPattern=copiedKitProgram=-1;
         selectedInsert=editorInsertPage=editorDrag=0;surfaceDragDisplay=surfaceDragKnob=-1;surfaceDragStartY=surfaceDragLastStep=0;
         midiLearnTarget=midiLearnPad=midiLearnCommand=lpdLearnPad=lpdLearnKnob=-1;lastEffectPad=lastEffectSlot=lastEffectParameter=-1;
         fixedVelocity=0;macroDrag=-1;selectedMacro=0;
@@ -876,7 +876,7 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=36;
+    static constexpr int InteractionSmokeSteps=43;
     void smokeTestMidiAutomation(){
         using T=lab::MidiCommandTarget;
         const auto savedCommands=midiCommands;
@@ -1374,6 +1374,42 @@ public:
         case 33:smokeTestPerformanceSettings();break;
         case 34:smokeTestLongPattern();break;
         case 35:smokeTestKickProjectImport();break;
+        case 36:{
+            engine.stop();
+            engine.setGroup(0);
+            showSurfaceHome();
+            sequencerView=false;
+            padMode=0;
+            const int program=engine.createProgram("Clipboard destination",lab::ProgramType::Drum);
+            std::string error;
+            if(program<0||!engine.assignProgramToSequence(1,program)||
+               !engine.load(0,(base/L"demo-kit"/L"01-Kick.wav").u8string(),error)||
+               !engine.loadLayer(0,1,(base/L"demo-kit"/L"02-Snare.wav").u8string(),error)){
+                smokeFailed=true;
+                break;
+            }
+            engine.setPadLevel(0,.42);
+            selectPad(0);
+            break;
+        }
+        case 37:smokeClick(1281,482);break; // COPY PAD from A1
+        case 38:smokeClick(178,627);break;  // Group B
+        case 39:smokeClick(948,788);break;  // Pad B2
+        case 40:smokeClick(1357,482);break; // PASTE PAD to B2
+        case 41:{
+            const auto state=engine.snapshot();
+            if(state.group!=1||state.layers[1][0].name!="01-Kick"||
+               state.layers[1][1].name!="02-Snare"||state.edits[1].gain!=.42)
+                smokeFailed=true;
+            smokeClick(70,627); // Return to A
+            break;
+        }
+        case 42:{
+            const auto state=engine.snapshot();
+            if(state.group!=0||state.layers[0][0].name!="01-Kick"||
+               state.layers[0][1].name!="02-Snare"||!state.paths[1].empty())smokeFailed=true;
+            break;
+        }
         default:break;
         }
         if(!failedBefore&&smokeFailed)smokeTrace<<"Assertion failed at step "<<(smokeStep-1)<<std::endl;

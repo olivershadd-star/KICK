@@ -368,6 +368,7 @@ struct Engine::Impl {
     // Programs own the samples and pad processing. Patterns only reference a
     // Program, so the same kit can be reused by any number of patterns.
     std::array<std::array<BankPad,Pads>,Programs> banks{};
+    std::unique_ptr<BankPad> padClipboard;
     Snapshot state;
     // Waveform/string copies belong to the UI, never the render lock.
     std::mutex mutex, metadataMutex, audioMutex, returnSettingsMutex;
@@ -693,6 +694,56 @@ struct Engine::Impl {
         const auto& bank=banks[program][pad];
         if(program==state.program&&layer==bank.activeLayer)return players[pad]->sharedFile();
         return bank.layers[layer].file;
+    }
+    BankPad capturePad(int pad)const {
+        const int program=state.program;
+        const auto& source=banks[program][pad];
+        BankPad copy;
+        copy.edit=source.edit;
+        copy.zone=source.zone;
+        copy.layers=source.layers;
+        copy.layers[source.activeLayer].file=routedSample(program,pad,source.activeLayer);
+        return copy;
+    }
+    bool replacePad(int program,int pad,BankPad incoming,std::string& error){
+        auto retiredEffects=std::make_unique<PadEffects>(incoming.edit);
+        BankPad retiredBank;
+        std::shared_ptr<const AudioFile<float>> retiredFile;
+        {
+            std::scoped_lock lock(mutex,metadataMutex,audioMutex);
+            if(state.program!=program){
+                error="Le Program actif a changé. Sélectionne à nouveau le pad de destination.";
+                return false;
+            }
+            auto& target=banks[program][pad];
+            auto& player=*players[pad];
+            player.stop();
+            player.stopMelody();
+            pendingPitch[pad].store(1000);
+            ratchetRemaining[pad]=0;
+            gateRemaining[pad]=0;
+            retiredBank=std::move(target);
+            retiredFile=player.replaceFile(std::move(incoming.layers[0].file));
+            target=std::move(incoming);
+            const auto& primary=target.layers[0];
+            loaded[pad]=primary.loaded;
+            player.edit=target.edit;
+            player.effects.swap(retiredEffects);
+            player.resetMix();
+            state.names[pad]=primary.name;
+            state.paths[pad]=primary.path;
+            state.waveforms[pad]=primary.waveform;
+            state.durations[pad]=primary.duration;
+            state.edits[pad]=target.edit;
+            state.active[pad]=false;
+            state.progress[pad]=0;
+            for(int layer=0;layer<PadLayers;++layer){
+                const auto& item=target.layers[layer];
+                state.layers[pad][layer]={item.name,item.path,item.duration,item.velocityStart,item.velocityEnd,item.reverse,item.loaded};
+            }
+            for(auto& slot:appliedEffectAutomation[pad])slot.fill(-2);
+        }
+        return true;
     }
     int triggerTrack(int track,int note,const StepEvent& event,double interval,int delay,uint64_t token=0,int root=-1){
         const auto& sequence=state.sequences[state.sequence];
@@ -1474,15 +1525,55 @@ bool Engine::setKeyZone(int pad,KeyZone zone){
     return true;
 }
 bool Engine::copyProgramPad(int sourcePad,int destinationPad,std::string& error){
-    if(sourcePad<0||sourcePad>=Pads||destinationPad<0||destinationPad>=Pads){error="Pad source ou destination invalide.";return false;}if(sourcePad==destinationPad)return true;
-    int program=0;PadEdit edit;KeyZone zone;std::array<PadLayerInfo,PadLayers> layers;
-    {std::scoped_lock lock(impl->mutex,impl->metadataMutex);program=impl->state.program;const auto& source=impl->banks[program][sourcePad];edit=source.edit;zone=source.zone;for(int layer=0;layer<PadLayers;++layer){const auto& item=source.layers[layer];layers[layer]={item.name,item.path,item.duration,item.velocityStart,item.velocityEnd,item.reverse,item.loaded};}}
-    Impl::BankPad parsed;parsed.edit=edit;parsed.zone=zone;parsed.effects=std::make_unique<PadEffects>(edit);
-    try{for(int layer=0;layer<PadLayers;++layer){const auto& source=layers[layer];auto& destination=parsed.layers[layer];destination.name=source.name;destination.path=source.path;destination.duration=source.duration;destination.velocityStart=source.velocityStart;destination.velocityEnd=source.velocityEnd;destination.reverse=source.reverse;if(source.path.empty())continue;destination.file=decode(source.path);destination.loaded=true;destination.duration=double(destination.file->getNumSamplesPerChannel())/Rate;destination.waveform.assign(320,0.f);const auto& audio=destination.file->samples[0];for(size_t sample=0;sample<audio.size();++sample){const size_t point=std::min<size_t>(319,sample*320/audio.size());destination.waveform[point]=std::max(destination.waveform[point],std::abs(audio[sample]));}}}
-    catch(const std::exception& exception){error=std::string("Copie du pad impossible : ")+exception.what();return false;}
-    Impl::BankPad retiredBank;std::shared_ptr<const AudioFile<float>> retiredFile;std::unique_ptr<PadEffects> retiredEffects=std::move(parsed.effects);
-    {std::scoped_lock lock(impl->mutex,impl->metadataMutex,impl->audioMutex);if(impl->state.program!=program){error="Le Program actif a changé pendant la copie.";return false;}impl->players[destinationPad]->stop();impl->pendingPitch[destinationPad].store(1000);retiredBank=std::move(impl->banks[program][destinationPad]);parsed.activeLayer=0;retiredFile=impl->players[destinationPad]->replaceFile(std::move(parsed.layers[0].file));impl->loaded[destinationPad]=parsed.layers[0].loaded;impl->banks[program][destinationPad]=std::move(parsed);auto& bank=impl->banks[program][destinationPad];impl->players[destinationPad]->edit=bank.edit;impl->players[destinationPad]->effects.swap(retiredEffects);impl->players[destinationPad]->resetMix();const auto& primary=bank.layers[0];impl->state.names[destinationPad]=primary.name;impl->state.paths[destinationPad]=primary.path;impl->state.waveforms[destinationPad]=primary.waveform;impl->state.durations[destinationPad]=primary.duration;impl->state.edits[destinationPad]=bank.edit;impl->state.active[destinationPad]=false;impl->state.progress[destinationPad]=0;for(int layer=0;layer<PadLayers;++layer){const auto& item=bank.layers[layer];impl->state.layers[destinationPad][layer]={item.name,item.path,item.duration,item.velocityStart,item.velocityEnd,item.reverse,item.loaded};}}
+    if(sourcePad<0||sourcePad>=Pads||destinationPad<0||destinationPad>=Pads){
+        error="Pad source ou destination invalide.";
+        return false;
+    }
+    if(sourcePad==destinationPad)return true;
+    int program;
+    Impl::BankPad incoming;
+    {
+        std::scoped_lock lock(impl->mutex,impl->metadataMutex,impl->audioMutex);
+        program=impl->state.program;
+        incoming=impl->capturePad(sourcePad);
+    }
+    return impl->replacePad(program,destinationPad,std::move(incoming),error);
+}
+bool Engine::copyPadToClipboard(int sourcePad){
+    if(sourcePad<0||sourcePad>=Pads)return false;
+    std::unique_ptr<Impl::BankPad> retired;
+    {
+        std::scoped_lock lock(impl->mutex,impl->metadataMutex,impl->audioMutex);
+        auto copy=std::make_unique<Impl::BankPad>(impl->capturePad(sourcePad));
+        retired=std::exchange(impl->padClipboard,std::move(copy));
+    }
     return true;
+}
+bool Engine::pastePadFromClipboard(int destinationPad,std::string& error){
+    if(destinationPad<0||destinationPad>=Pads){
+        error="Pad de destination invalide.";
+        return false;
+    }
+    int program;
+    Impl::BankPad incoming;
+    {
+        std::scoped_lock lock(impl->mutex,impl->metadataMutex);
+        if(!impl->padClipboard){
+            error="Aucun pad copié.";
+            return false;
+        }
+        const auto& state=impl->state;
+        program=state.program;
+        if(state.queuedProgram>=0&&state.queuedProgram!=program){
+            error="Attends que le bloc de destination soit actif avant de coller.";
+            return false;
+        }
+        const auto& copy=*impl->padClipboard;
+        incoming.layers=copy.layers;
+        incoming.edit=copy.edit;
+        incoming.zone=copy.zone;
+    }
+    return impl->replacePad(program,destinationPad,std::move(incoming),error);
 }
 bool Engine::deleteProgramPad(int pad){
     if(pad<0||pad>=Pads)return false;Impl::BankPad empty,retiredBank;std::shared_ptr<const AudioFile<float>> retiredFile;std::unique_ptr<PadEffects> retiredEffects;bool contained=false;
@@ -3135,7 +3226,9 @@ bool Engine::applyProjectFile(ProjectFile& project,std::string& error,const std:
     std::array<std::unique_ptr<PadEffects>,SendBuses> returns;
     for(int bus=0;bus<SendBuses;++bus)returns[bus]=Impl::buildReturn(s.returns[bus]);
     std::array<std::shared_ptr<const AudioFile<float>>,Pads> old;
+    std::unique_ptr<Impl::BankPad> oldClipboard;
     {std::scoped_lock lock(impl->returnSettingsMutex,impl->mutex,impl->metadataMutex,impl->audioMutex);
+     oldClipboard=std::move(impl->padClipboard);
      for(int p=0;p<Pads;++p){auto& active=parsedBanks[s.program][p];active.activeLayer=0;impl->loaded[p]=active.layers[0].loaded;impl->players[p]->stopMelody();old[p]=impl->players[p]->replaceFile(std::move(active.layers[0].file));impl->pendingPitch[p].store(1000);impl->players[p]->edit=s.edits[p];impl->players[p]->effects.swap(fx[p]);impl->players[p]->resetMix();}
      for(int bus=0;bus<SendBuses;++bus){
          impl->returns[bus].effects.swap(returns[bus]);

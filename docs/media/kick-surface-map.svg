@@ -1,0 +1,234 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" role="img" aria-labelledby="title desc">
+<title id="title">KICK Lab · Façade et routage MIDI</title>
+<desc id="desc">Schéma bilingue. Maschine+ pilote la surface principale. Akai LPD8 pilote les groupes A à H et macros M1 à M8. MPK mini joue le Program mélodique. Les zones de la façade correspondent à la capture officielle.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#7293ae"/></marker></defs>
+<rect width="1440" height="1000" rx="26" fill="#0b1521"/>
+<g font-family="Inter, Segoe UI, sans-serif">
+<text x="40" y="61" font-size="42" fill="#e7f2fd" font-weight="760" text-anchor="start">KICK Lab</text>
+<text x="40" y="99" font-size="23" fill="#a8c0d8" font-weight="500" text-anchor="start">Façade et routage MIDI  /  Surface and MIDI routing</text>
+<rect x="38" y="127" width="1364" height="579" rx="20" fill="#101d2d" stroke="#385470" stroke-width="1.5"/>
+<rect x="328" y="149" width="98" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="377.0" y="167.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">1</text>
+<rect x="435" y="149" width="98" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="484.0" y="167.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">2</text>
+<rect x="542" y="149" width="98" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="591.0" y="167.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">3</text>
+<rect x="649" y="149" width="98" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="698.0" y="167.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">4</text>
+<rect x="328" y="183" width="420" height="150" rx="12" fill="#0a1f2c" stroke="#406b83" stroke-width="1.5"/>
+<text x="348" y="227" font-size="25" fill="#78e2dd" font-weight="740" text-anchor="start">ÉCRAN A  /  DISPLAY A</text>
+<text x="348" y="268" font-size="19" fill="#b7d0de" font-weight="500" text-anchor="start">Page indépendante / Independent page</text>
+<circle cx="383" cy="357" r="12" fill="#175060" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M383 357 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="383" y="391" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">P1</text>
+<circle cx="486" cy="357" r="12" fill="#175060" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M486 357 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="486" y="391" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">P2</text>
+<circle cx="589" cy="357" r="12" fill="#175060" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M589 357 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="589" y="391" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">P3</text>
+<circle cx="692" cy="357" r="12" fill="#175060" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M692 357 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="692" y="391" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">P4</text>
+<rect x="778" y="149" width="98" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="827.0" y="167.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">5</text>
+<rect x="885" y="149" width="98" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="934.0" y="167.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">6</text>
+<rect x="992" y="149" width="98" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1041.0" y="167.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">7</text>
+<rect x="1099" y="149" width="98" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1148.0" y="167.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">8</text>
+<rect x="778" y="183" width="420" height="150" rx="12" fill="#0a1f2c" stroke="#406b83" stroke-width="1.5"/>
+<text x="798" y="227" font-size="25" fill="#78e2dd" font-weight="740" text-anchor="start">ÉCRAN B  /  DISPLAY B</text>
+<text x="798" y="268" font-size="19" fill="#b7d0de" font-weight="500" text-anchor="start">Page indépendante / Independent page</text>
+<circle cx="833" cy="357" r="12" fill="#175060" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M833 357 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="833" y="391" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">P5</text>
+<circle cx="936" cy="357" r="12" fill="#175060" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M936 357 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="936" y="391" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">P6</text>
+<circle cx="1039" cy="357" r="12" fill="#175060" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M1039 357 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="1039" y="391" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">P7</text>
+<circle cx="1142" cy="357" r="12" fill="#175060" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M1142 357 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="1142" y="391" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">P8</text>
+<rect x="58" y="149" width="247" height="252" rx="12" fill="#14273a" stroke="#385470" stroke-width="1.5"/>
+<text x="79" y="180" font-size="17" fill="#90dded" font-weight="750" text-anchor="start">RACCOURCIS / SHORTCUTS</text>
+<rect x="72" y="189" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="125.0" y="207.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">MIDI CONTROL</text>
+<rect x="185" y="189" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="238.0" y="207.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">PROGRAM</text>
+<rect x="72" y="219" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="125.0" y="237.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">SONG</text>
+<rect x="185" y="219" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="238.0" y="237.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">MIXER</text>
+<rect x="72" y="249" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="125.0" y="267.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">BROWSER</text>
+<rect x="185" y="249" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="238.0" y="267.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">SAMPLING</text>
+<rect x="72" y="279" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="125.0" y="297.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">‹</text>
+<rect x="185" y="279" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="238.0" y="297.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">›</text>
+<rect x="72" y="309" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="125.0" y="327.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">FILE</text>
+<rect x="185" y="309" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="238.0" y="327.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">SETTINGS</text>
+<rect x="72" y="339" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="125.0" y="357.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">AUTO</text>
+<rect x="185" y="339" width="106" height="26" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="238.0" y="357.0" font-size="13" fill="#e7f2fd" font-weight="500" text-anchor="middle">MACROS</text>
+<rect x="72" y="373" width="69" height="20" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="106.5" y="388.0" font-size="12" fill="#e7f2fd" font-weight="500" text-anchor="middle">MENU</text>
+<rect x="146" y="373" width="69" height="20" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="180.5" y="388.0" font-size="12" fill="#e7f2fd" font-weight="500" text-anchor="middle">KICK</text>
+<rect x="220" y="373" width="69" height="20" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="254.5" y="388.0" font-size="12" fill="#e7f2fd" font-weight="500" text-anchor="middle">SÉQ</text>
+<rect x="58" y="426" width="376" height="258" rx="12" fill="#14273a" stroke="#385470" stroke-width="1.5"/>
+<text x="77" y="457" font-size="18" fill="#90dded" font-weight="760" text-anchor="start">GROUPES  /  GROUPS</text>
+<rect x="76" y="474" width="79" height="34" rx="6" fill="#22576a" stroke="#385470" stroke-width="1.5"/>
+<text x="115.5" y="496.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">A</text>
+<rect x="163" y="474" width="79" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="202.5" y="496.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">B</text>
+<rect x="250" y="474" width="79" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="289.5" y="496.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">C</text>
+<rect x="337" y="474" width="79" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="376.5" y="496.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">D</text>
+<rect x="76" y="514" width="79" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="115.5" y="536.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">E</text>
+<rect x="163" y="514" width="79" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="202.5" y="536.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">F</text>
+<rect x="250" y="514" width="79" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="289.5" y="536.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">G</text>
+<rect x="337" y="514" width="79" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="376.5" y="536.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">H</text>
+<text x="77" y="578" font-size="18" fill="#90dded" font-weight="750" text-anchor="start">TRANSPORT</text>
+<rect x="76" y="597" width="79" height="43" rx="6" fill="#22576a" stroke="#385470" stroke-width="1.5"/>
+<text x="115.5" y="623.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">PLAY</text>
+<rect x="163" y="597" width="79" height="43" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="202.5" y="623.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">REC</text>
+<rect x="250" y="597" width="79" height="43" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="289.5" y="623.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">STOP</text>
+<rect x="337" y="597" width="79" height="43" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="376.5" y="623.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">SHIFT</text>
+<rect x="595" y="418" width="100" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="645.0" y="440.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">PAD MODE</text>
+<rect x="700" y="418" width="100" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="750.0" y="440.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">KEYBOARD</text>
+<rect x="805" y="418" width="100" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="855.0" y="440.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">CHORDS</text>
+<rect x="910" y="418" width="100" height="34" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="960.0" y="440.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">STEP</text>
+<rect x="472" y="418" width="105" height="260" rx="12" fill="#14273a" stroke="#385470" stroke-width="1.5"/>
+<text x="525" y="444" font-size="13" fill="#c8ddeb" font-weight="500" text-anchor="middle">FIXED VEL</text>
+<text x="525" y="470" font-size="13" fill="#c8ddeb" font-weight="500" text-anchor="middle">SCENE</text>
+<text x="525" y="496" font-size="13" fill="#c8ddeb" font-weight="500" text-anchor="middle">PATTERN</text>
+<text x="525" y="522" font-size="13" fill="#c8ddeb" font-weight="500" text-anchor="middle">EVENTS</text>
+<text x="525" y="548" font-size="13" fill="#c8ddeb" font-weight="500" text-anchor="middle">VARIATION</text>
+<text x="525" y="574" font-size="13" fill="#c8ddeb" font-weight="500" text-anchor="middle">DUPLICATE</text>
+<text x="525" y="600" font-size="13" fill="#c8ddeb" font-weight="500" text-anchor="middle">SELECT</text>
+<text x="525" y="626" font-size="13" fill="#c8ddeb" font-weight="500" text-anchor="middle">SOLO</text>
+<text x="525" y="652" font-size="13" fill="#c8ddeb" font-weight="500" text-anchor="middle">MUTE</text>
+<rect x="595" y="624" width="100" height="46" rx="6" fill="#905753" stroke="#385470" stroke-width="1.5"/>
+<text x="645.0" y="652.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">1</text>
+<rect x="700" y="624" width="100" height="46" rx="6" fill="#905753" stroke="#385470" stroke-width="1.5"/>
+<text x="750.0" y="652.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">2</text>
+<rect x="805" y="624" width="100" height="46" rx="6" fill="#905753" stroke="#385470" stroke-width="1.5"/>
+<text x="855.0" y="652.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">3</text>
+<rect x="910" y="624" width="100" height="46" rx="6" fill="#905753" stroke="#385470" stroke-width="1.5"/>
+<text x="960.0" y="652.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">4</text>
+<rect x="595" y="571" width="100" height="46" rx="6" fill="#876a3f" stroke="#385470" stroke-width="1.5"/>
+<text x="645.0" y="599.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">5</text>
+<rect x="700" y="571" width="100" height="46" rx="6" fill="#876a3f" stroke="#385470" stroke-width="1.5"/>
+<text x="750.0" y="599.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">6</text>
+<rect x="805" y="571" width="100" height="46" rx="6" fill="#876a3f" stroke="#385470" stroke-width="1.5"/>
+<text x="855.0" y="599.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">7</text>
+<rect x="910" y="571" width="100" height="46" rx="6" fill="#876a3f" stroke="#385470" stroke-width="1.5"/>
+<text x="960.0" y="599.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">8</text>
+<rect x="595" y="518" width="100" height="46" rx="6" fill="#297485" stroke="#385470" stroke-width="1.5"/>
+<text x="645.0" y="546.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">9</text>
+<rect x="700" y="518" width="100" height="46" rx="6" fill="#297485" stroke="#385470" stroke-width="1.5"/>
+<text x="750.0" y="546.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">10</text>
+<rect x="805" y="518" width="100" height="46" rx="6" fill="#297485" stroke="#385470" stroke-width="1.5"/>
+<text x="855.0" y="546.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">11</text>
+<rect x="910" y="518" width="100" height="46" rx="6" fill="#297485" stroke="#385470" stroke-width="1.5"/>
+<text x="960.0" y="546.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">12</text>
+<rect x="595" y="465" width="100" height="46" rx="6" fill="#255072" stroke="#385470" stroke-width="1.5"/>
+<text x="645.0" y="493.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">13</text>
+<rect x="700" y="465" width="100" height="46" rx="6" fill="#255072" stroke="#385470" stroke-width="1.5"/>
+<text x="750.0" y="493.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">14</text>
+<rect x="805" y="465" width="100" height="46" rx="6" fill="#255072" stroke="#385470" stroke-width="1.5"/>
+<text x="855.0" y="493.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">15</text>
+<rect x="910" y="465" width="100" height="46" rx="6" fill="#255072" stroke="#385470" stroke-width="1.5"/>
+<text x="960.0" y="493.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">16</text>
+<rect x="1020" y="418" width="178" height="260" rx="12" fill="#162c40" stroke="#385470" stroke-width="1.5"/>
+<text x="1032" y="454" font-size="19" fill="#90dded" font-weight="750" text-anchor="start">ACTIONS</text>
+<rect x="1030" y="469" width="77" height="31" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1068.5" y="489.5" font-size="12" fill="#e7f2fd" font-weight="500" text-anchor="middle">COPY PAD</text>
+<rect x="1111" y="469" width="77" height="31" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1149.5" y="489.5" font-size="12" fill="#e7f2fd" font-weight="500" text-anchor="middle">PASTE PAD</text>
+<text x="1032" y="567" font-size="16" fill="#a8c0d8" font-weight="500" text-anchor="start">PAD · STEP</text>
+<text x="1032" y="594" font-size="16" fill="#a8c0d8" font-weight="500" text-anchor="start">PATTERN · MIXER</text>
+<rect x="1218" y="149" width="162" height="528" rx="12" fill="#122c3b" stroke="#41909a" stroke-width="1.5"/>
+<text x="1234" y="189" font-size="22" fill="#95ece0" font-weight="750" text-anchor="start">AKAI LPD8</text>
+<circle cx="1256" cy="226" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M1256 226 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="1256" y="260" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">M1</text>
+<circle cx="1335" cy="226" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M1335 226 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="1335" y="260" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">M2</text>
+<circle cx="1256" cy="285" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M1256 285 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="1256" y="319" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">M3</text>
+<circle cx="1335" cy="285" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M1335 285 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="1335" y="319" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">M4</text>
+<circle cx="1256" cy="344" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M1256 344 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="1256" y="378" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">M5</text>
+<circle cx="1335" cy="344" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M1335 344 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="1335" y="378" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">M6</text>
+<circle cx="1256" cy="403" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M1256 403 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="1256" y="437" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">M7</text>
+<circle cx="1335" cy="403" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
+<path d="M1335 403 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
+<text x="1335" y="437" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">M8</text>
+<rect x="1232" y="445" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1263.0" y="463.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">A</text>
+<rect x="1302" y="445" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1333.0" y="463.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">B</text>
+<rect x="1232" y="476" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1263.0" y="494.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">C</text>
+<rect x="1302" y="476" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1333.0" y="494.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">D</text>
+<rect x="1232" y="507" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1263.0" y="525.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">E</text>
+<rect x="1302" y="507" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1333.0" y="525.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">F</text>
+<rect x="1232" y="538" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1263.0" y="556.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">G</text>
+<rect x="1302" y="538" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1333.0" y="556.5" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">H</text>
+<rect x="1232" y="596" width="134" height="48" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
+<text x="1299.0" y="625.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">MASTER</text>
+<text x="40" y="748" font-size="24" fill="#caddf0" font-weight="730" text-anchor="start">Entrées MIDI dans la version portable  /  Portable MIDI inputs</text>
+<rect x="40" y="770" width="438" height="174" rx="12" fill="#152739" stroke="#456986" stroke-width="1.5"/>
+<text x="60" y="811" font-size="26" fill="#93e7dd" font-weight="760" text-anchor="start">Maschine+</text>
+<text x="60" y="851" font-size="20" fill="#e7f2fd" font-weight="500" text-anchor="start">Pads · 4D · P1–P8 · transport</text>
+<text x="60" y="885" font-size="17" fill="#b0c9df" font-weight="500" text-anchor="start">MIDI CONTROL</text>
+<text x="60" y="916" font-size="16" fill="#b0c9df" font-weight="500" text-anchor="start">Surface principale / Main surface</text>
+<rect x="500" y="770" width="438" height="174" rx="12" fill="#152739" stroke="#456986" stroke-width="1.5"/>
+<text x="520" y="811" font-size="26" fill="#93e7dd" font-weight="760" text-anchor="start">Akai LPD8</text>
+<text x="520" y="851" font-size="20" fill="#e7f2fd" font-weight="500" text-anchor="start">8 pads → A–H · 8 knobs → M1–M8</text>
+<text x="520" y="885" font-size="17" fill="#b0c9df" font-weight="500" text-anchor="start">SETTINGS → Entrées MIDI</text>
+<text x="520" y="916" font-size="16" fill="#b0c9df" font-weight="500" text-anchor="start">Groupes et macros / Groups and macros</text>
+<rect x="960" y="770" width="438" height="174" rx="12" fill="#152739" stroke="#456986" stroke-width="1.5"/>
+<text x="980" y="811" font-size="26" fill="#93e7dd" font-weight="760" text-anchor="start">Akai MPK mini</text>
+<text x="980" y="851" font-size="20" fill="#e7f2fd" font-weight="500" text-anchor="start">Touches → notes / Keys → pitches</text>
+<text x="980" y="885" font-size="17" fill="#b0c9df" font-weight="500" text-anchor="start">SETTINGS → Entrées MIDI</text>
+<text x="980" y="916" font-size="16" fill="#b0c9df" font-weight="500" text-anchor="start">Program mélodique / Melodic Program</text>
+<text x="40" y="976" font-size="18" fill="#a8c0d8" font-weight="500" text-anchor="start">VST3 · Notes MIDI et automation Master via le DAW  /  MIDI notes and Master automation via the DAW</text>
+</g></svg>

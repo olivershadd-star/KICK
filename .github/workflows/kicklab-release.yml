@@ -1,382 +1,39 @@
-name: KICK Lab Windows portable release
+name: KICK Lab official Windows release
 
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: Version to publish (for VST3, use vst3-1.9.0)
-        required: true
-        default: 1.0.0
-      preview:
-        description: Publish as a preview
-        type: boolean
-        default: false
 
 permissions:
   contents: write
 
+concurrency:
+  group: kicklab-official-release
+  cancel-in-progress: false
+
 jobs:
-  windows-release:
-    if: ${{ !startsWith(inputs.version, 'vst3-') }}
+  release:
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: experiments/kicklab
     steps:
       - uses: actions/checkout@v4
-
-      - name: Configure x64
-        run: cmake -S ../.. -B build -A x64
-
-      - name: Build
-        run: cmake --build build --config Release --parallel 2
-
-      - name: Test audio engine
-        run: ctest --test-dir build -C Release --output-on-failure
-
-      - name: Smoke-test Windows interface
-        shell: pwsh
-        run: |
-          $app = "build/incremental-port/Release/KickLab.exe"
-          $process = Start-Process $app -ArgumentList "--smoke-test" -PassThru -Wait
-          $trace = "build/incremental-port/Release/smoke-trace.txt"
-          if (Test-Path $trace) { Get-Content $trace }
-          if ($process.ExitCode -ne 0) { throw "KickLab UI exited with $($process.ExitCode)" }
-          if (!(Test-Path $trace) -or (Get-Content $trace -Tail 1) -ne "Passed") { throw "KickLab did not complete the UI test." }
-
-      - name: Assemble portable ZIP
-        id: package
-        shell: pwsh
-        env:
-          KICK_RELEASE_VERSION: ${{ inputs.version }}
-          KICK_RELEASE_PREVIEW: ${{ inputs.preview }}
-        run: |
-          $version = $env:KICK_RELEASE_VERSION
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version: $version" }
-          $suffix = if ($env:KICK_RELEASE_PREVIEW -eq 'true') { '-preview' } else { '' }
-          $folder = "dist/KickLab-Windows-x64-$version$suffix"
-          "tag=v$version$suffix" >> $env:GITHUB_OUTPUT
-          "zip=experiments/kicklab/$folder.zip" >> $env:GITHUB_OUTPUT
-          New-Item -ItemType Directory -Force "$folder/demo-kit","$folder/profiles","$folder/kits/User","$folder/appearance" | Out-Null
-          Copy-Item build/incremental-port/Release/KickLab.exe "$folder/"
-          Copy-Item demo-kit/*.wav "$folder/demo-kit/"
-          Copy-Item profiles/README.txt "$folder/profiles/"
-          Copy-Item README.md,LIRE-MOI.html,NOTICES.txt,RESULTATS.txt,APERCU-MASCHINE-PLUS.png "$folder/"
-          Copy-Item "../../docs/KICK-$version-Mode-emploi-FR.pdf" "$folder/"
-          Copy-Item source/LICENSE "$folder/LICENSE"
-          Copy-Item source/vendor/tinyxml2/LICENSE.txt "$folder/TinyXML-2-LICENSE.txt"
-          Compress-Archive -Path $folder -DestinationPath "$folder.zip" -Force
-
-      - name: Publish Windows release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/setup-python@v5
         with:
-          tag_name: ${{ steps.package.outputs.tag }}
-          name: KICK Lab ${{ inputs.version }} — Windows portable
-          prerelease: ${{ inputs.preview }}
-          target_commitish: ${{ github.sha }}
-          body: |
-            Windows x64 portable build tested by GitHub Actions.
+          python-version: '3.12'
 
-            Version 1.8.0 preview imports Music Tribe KICK .kickPrj 0.1
-            projects, resolves referenced WAV files, and saves the result
-            as a separate .kicklab project.
+      - name: Read version and refresh bilingual README
+        id: docs
+        run: python tools/update_release_readme.py
 
-            Version 1.7.0 preview supports up to 100 measures per pattern,
-            direct measure navigation in SEQ and STEP, and keeps older project
-            formats readable.
+      - name: Configure Windows x64
+        run: cmake -S . -B build -A x64 -DKICK_BUILD_VST3=ON
 
-            Version 1.6.0 preview adds pad amplitude, pitch and resonant filter
-            envelopes, a recording count-in and metronome, pattern loop points,
-            and Looper undo and redo with up to 16 measures per take.
+      - name: Build portable app, VST3 and tests
+        run: cmake --build build --config Release --parallel 2 --target KickLab KickLabVST3 KickLab-Test KickLab-VST3-Host-Test
 
-            Version 1.5.0 preview adds independent polyphonic melody tracks
-            and four serial inserts per FX return. Existing projects keep
-            their melody and return settings when opened.
-
-            Version 1.4.0 preview adds per-event timing offsets, realtime
-            pitch-preserving Warp, voice LFO modulation, Programs assigned to
-            tracks, four post-fader FX returns, and 200 Airwindows effects.
-
-            Version 1.3.0 preview adds manual slice markers, assignment of
-            slices to a new Drum Program, and custom Q-Links stored per Program
-            with two controller banks.
-
-            Version 1.2.0 preview adds Audio regions on the pattern timeline,
-            external MIDI Programs with a WinMM MIDI output, time signatures,
-            and tempo markers by measure.
-
-            Version 1.1.0 preview adds quantized Clip launches, per-sequence
-            tempos in playback and WAV export, beat and threshold slicing,
-            and offline pitch-preserving stretch to the active tempo.
-
-            Version 1.0.0 adds external folders in Browser, 100 Airwindows
-            effects, audio-input sampling, internal loop recording, equal WAV
-            slices and stereo export of the complete Song arrangement. The
-            French PDF manual is available separately and included in the ZIP.
-
-            This preview rebuilds the Windows surface around the Maschine+ layout
-            while retaining the stable AudIO engine, dual KICK screens, Pad
-            Edit, ADSR, four insert slots and 31 Airwindows effects.
-
-            Version 0.31.0 adds direct MIDI Control, a dedicated macro
-            assignment page and macro automation from mouse or LPD8. Edit
-            step velocity, probability, ratchet and length on screen B. Note
-            Repeat and Arp have their own division. Swing, Fixed Velocity and
-            drum pattern variations have dedicated pages. The French PDF
-            manual is included in the portable ZIP.
-
-            Version 0.30.0 manages the sample library from Browser. It adds
-            copying a pack with subfolders, optional filename-based sorting,
-            renaming and moving entries, and recoverable WAV removal. Project
-            and kit references follow moves made inside the library.
-
-            Version 0.29.0 adds playable Pad Perform progressions and diatonic
-            triads or sevenths. Key and scale belong to the pattern and are
-            stored in KICKLAB 19. REC captures each pitch as an editable note.
-
-            Version 0.28.0 adds multisample Keygroup Programs with up to sixteen
-            zones, root keys, note ranges and four velocity layers per zone.
-            The same routing applies to live MIDI, pattern playback and WAV
-            export. Keygroups persist in KICKLAB 18 and portable KICKKIT 5.
-
-            Version 0.27.0 plays and records up to eight voices per melodic pad.
-            Chords plays simultaneous triads and Note Repeat enables arpeggios.
-            SEQ and List Edit edit each note separately. Polyphonic projects use
-            KICKLAB 17 and previous projects remain readable.
-
-            Version 0.26.0 records melodic length when a pad, computer key or
-            MIDI key is released. The onset uses the existing grid and Events
-            stores lengths from 1 to 16 steps. Use Note On sample playback
-            to hear the gate on replay.
-
-            Version 0.25.0 adds region editing in Sampling. Keep Region,
-            Reverse, Fade In and Fade Out create new WAVs in samples/Editions
-            and put them on the selected pad while preserving its mix and FX.
-            Undo restores the previous sample and its markers during the session.
-
-            Version 0.24.4 fixes accidental AUTO WRITE activation from MIDI
-            buttons whose actions are still pending. WAV import accepts valid
-            audio with trailing bytes or placeholder RIFF sizes. The filename
-            supplies the tempo, and a loop folder can still enable Loop Sync.
-            If a WAV is rejected, the destination pad keeps its settings and sample.
-
-            Version 0.24.3 is a stabilization batch: explicit screen bindings
-            prevent stale-pad state in Pad Edit and Browser; opening a project
-            clears transient UI, clipboard and latch state; audio/program
-            snapshots are coherent; persistent mixer, mode and FX edits mark
-            the project for saving; painting uses a cached project snapshot plus
-            lightweight realtime refresh; Step drag-and-drop routing is fixed;
-            and WAV export restores the user's transport intent.
-
-            Version 0.24.2 adds native mouse double-click navigation to the
-            Browser: folders open immediately and WAV files load directly into
-            the currently selected pad while single-click audition is retained.
-
-            Version 0.24.1 fixes Browser sample assignment after switching from
-            a display module with an independent pad binding. Browser now
-            follows the visible pad again and rechecks the active pad at the
-            exact moment Load is pressed, preventing stale pad-2 assignments.
-
-            Version 0.24.0 adds simultaneous controller roles: Maschine+ stays
-            the main surface, LPD8 supplies A-H and eight assignable FX macros,
-            and MPK Mini is routed as a melodic keyboard. AUTO now records FX
-            parameters and macro movements per step and per pattern; complete
-            bar copy/clear and KICKLAB 16 preserve those sparse automation lanes.
-
-            Version 0.23.0 ports the first KICK Track Automation block. AUTO
-            records Track Mixer Level or Pan at the current sequencer step,
-            independently for every track and every pattern. Automation is
-            replayed as a non-destructive override of the mixer base value,
-            copied with complete bars and stored in KICKLAB 15 projects. Right
-            click or Shift + AUTO clears the active lane. The Track Mixer marks
-            automated lanes and shows AUTO WRITE while recording.
-
-            Version 0.22.0 completes the coherent Step/Maschine editing batch.
-            Both displays now show the Step context, with an edit bar independent
-            from the playhead, optional Follow, track selection and direct bar
-            1-4 access. Complete bars copy/paste/duplicate with all 16 tracks and
-            Events metadata; patterns, pads and kits have independent clipboard
-            commands. The former nine empty buttons become 18 contextual Step,
-            Pad/Kit, Pattern or Mixer shortcuts. KICKMIDI 6 stores explicit
-            Toggle/Gate behaviour so Maschine buttons no longer need two presses,
-            while absolute Q-Links edit mixer values in precise one-percent steps.
-            Active-group pad routing prevents another Maschine pad page from
-            triggering the wrong KICK pad. Meter peaks reset when gain changes,
-            use a readable 250 ms hold, and Track Mixer exposes Pad gain beside
-            Track level. The waveOut queue is halved for lower pad latency.
-
-            Version 0.21.3 makes the selected edit bar independent from the
-            running playhead, so bar 1 or 2 can remain open while transport
-            continues. Maschine toggle buttons now execute on both alternating
-            values (0 and 127), and the controller/UI refresh runs at about
-            60 Hz. The former block-wide safety limiter is replaced by a
-            stereo-linked per-sample limiter with a 50 ms release to remove
-            the audible pumping and weak output after drum transients.
-
-            Version 0.21.2 corrects and verifies the complete meter path. Track
-            Mixer restores exact 0-100% control values and displays a separate
-            measured peak in dB with a fluid meter and a true 0 dB marker.
-            Master now distinguishes MIX before its fader, PRE before the
-            limiter and final OUT, while showing its setting as percentage and
-            dB. Red means strictly above 0 dB, never exactly 0 dB. The hidden
-            AudIO design-output startup ramp is forced to unity before playback,
-            so the bus and track meters agree from the first hit.
-
-            Version 0.21.1 hardens the Windows mouse dispatcher and replaces
-            the former launch-only smoke check with real clicks across KICK,
-            Pad Mode, pads, SEQ, Drum/Keyboard steps and A-H patterns.
-
-            Version 0.21.0 restores the full 16-track by 16-step sequencer as
-            a second view of the same KICK surface. MENU, KICK and SEQ switch
-            between the shared displays and the normal pad or sequencer area.
-            Drum rows edit the sixteen pad tracks; Keyboard rows edit the
-            sixteen mapped notes. Mouse edits, quantized live REC, Maschine+
-            pads and the computer keyboard all write the same active A-H
-            pattern. Patterns can contain one to four bars, with an independent
-            edit-page selector that remains usable during play and pause.
-
-            Version 0.20.0 widens and balances the two independent KICK displays,
-            adds a dedicated MENU key that restores both displays, and rebuilds
-            the right column as three clear identity, macro/control and Master
-            blocks. Eight macros and four push buttons are reserved visibly for
-            later assignments. Appearance is now portable: Settings can import
-            a PNG/JPG/BMP wallpaper and choose background, hardware-button and
-            resting-pad RGB colours. The image and KickLab.kicktheme are stored
-            in the appearance folder beside the executable. Audio, project,
-            kit and MIDI formats are unchanged.
-
-            Version 0.19.1 corrects the complete gain structure. The hidden
-            fixed -6 dB attenuation and the destructive hard clip are removed.
-            Master now reaches a real 0 dB, followed by a safety limiter with
-            a -1 dBFS sample-peak ceiling shared by live playback and 24-bit
-            WAV export. The Master meter separates output level and gain
-            reduction. Track Mixer now draws a fader and a pre-Master peak
-            meter for each of the sixteen tracks, so the source of an overload
-            can be reduced before it reaches the bus. The project and kit file
-            formats remain KICKLAB 14 and KICKKIT 4.
-
-            Version 0.19.0 completes KICK's standalone edit workflow with
-            Copy Pad, Delete Pad and Erase Notes. Copy Pad duplicates all four
-            sample layers, Pad Edit settings and insert effects inside the
-            active Program without copying pattern events. Delete Pad clears
-            the selected Program pad while preserving every pattern. Erase
-            Notes targets a sequence, drum track and musical time range, or
-            the melodic lane. ERASE opens both editors together; Shift +
-            Duplicate does the same while normal Duplicate still copies a
-            pattern to A-H. Mouse, keyboard, Q-Links, encoder and Maschine+
-            pads share the same two-screen workflow. No project format change
-            is required: KICKLAB 14 and KICKKIT 4 remain current.
-
-            Version 0.18.0 ports KICK's original Color Editor as Program data.
-            The two-screen editor assigns any of the eighteen KICK colours to
-            one pad or all sixteen pads, and exposes the original Empty Pad,
-            Pad Off and Pad On (Off/Velocity/Full) display modes. Menu item 5
-            is restored to List Edit and menu item 9 opens Color Editor, as in
-            the published KICK menu. KICKLAB 14 and KICKKIT 4 preserve the
-            Program colour modes; every older project and kit remains readable.
-
-            Version 0.17.0 ports the original KICK List Edit note table onto
-            the dual-screen Windows surface. Screen A lists every drum and
-            melodic event in musical time and edits Time, Pad/Note and row
-            selection. Screen B edits Length, Velocity, Probability and
-            Ratchet. Events can be inserted, deleted and moved without losing
-            their metadata; occupied destinations are protected. List Edit is
-            available from menu item 5 or Shift + Events and uses the existing
-            KICKLAB 13 event data without another format break.
-
-            Version 0.16.0 ports the original KICK Program-level Pad Mixer and
-            Pad Mutes as a separate layer from the sequence Track Mixer. Shift
-            + Mixer opens pad Level/Pan across pages 1-8 and 9-16; Shift + Mute
-            opens the sixteen Program mutes. Pads in the same KICK mute/choke
-            group follow together. The state belongs to the reusable Program,
-            is audible in live playback and WAV export, and is preserved by
-            KICKLAB 13 and KICKKIT 3 while all older formats remain readable.
-
-            Version 0.15.0 ports the first complete KICK Events layer. Every
-            drum or melodic step now owns velocity, probability, ratchet and
-            note length. The EVENTS hardware command opens the contextual
-            editor; pads select a step and Q-Links P1-P4 edit its four values.
-            Live REC captures incoming MIDI velocity. KICKLAB 12 preserves the
-            data and still reads all previous KICKLAB projects.
-
-            Version 0.14.0 completes the first KICK Drum Program playback model:
-            four layers per pad, Velocity/Cycle/Random layer selection, One Shot,
-            Note On and Note Off play types, choke groups, reverse playback and
-            eighteen pad colours. Pad Edit now exposes five hardware-style pages
-            across either display, and Maschine pad velocity reaches the engine.
-            KICKLAB 11 and KICKKIT 2 preserve all layer data while still reading
-            previous projects and kits.
-
-            Version 0.13.0 introduced the KICK Program model. Sixteen reusable
-            Drum Programs own samples and pad settings while patterns only own
-            musical events and reference a Program. The dual-screen Program
-            Manager creates, duplicates, assigns and safely deletes Programs.
-            KICKLAB 10 stores those links and migrates KICKLAB 1-9 projects.
-            Pattern duplication preserves the destination Program.
-
-            Version 0.12.0 adds standalone KICKKIT 1 Drum Program files. FILE
-            can save or load the sixteen pads of the active A-H block without
-            touching its pattern, tempo, Song or the other blocks. WAV files
-            are never embedded: samples below the portable samples directory
-            use relative paths, and a missing file aborts the load safely. The
-            external kits/User directory starts empty.
-
-            Version 0.11.1 adds tempo-aware Loop Sync with source BPM stored in
-            KICKLAB 9 projects, a complete bidirectional Tempo page, audio-clock
-            Note Repeat, melodic arpeggiation and triad Chords. Mixer always
-            opens on tracks 1-8 and its second physical page addresses 9-16.
-            Version 0.10.1 adds WAV export for the active A-H block. The offline
-            renderer writes its exact musical length as stereo 48 kHz / 24-bit
-            PCM through the actual track mixer, pad editing and insert effects.
-            Version 0.10.0 adds safe New/Open/Save/Save As project commands, a
-            functional Track Mutes page and automatic two-screen display for
-            effects with more than four parameters. The original Airwindows
-            catalog gains PurestGain, EveryTrim, GlitchShifter, TremoSquare and
-            Fracture. The Maschine-style surface is rebalanced: display B and
-            the 16 pads align, left commands are compact, nine blank future slots
-            mirror them on the right, and KICK / ANKS Labs / Master share one
-            dark technological panel. MIDI mappings remain portable in profiles.
-            The Maschine 4D encoder now owns its CC exclusively and continues
-            navigating at absolute endpoints 0/127, preventing accidental
-            Browser parent-folder actions from legacy duplicate mappings.
-            A-H are now eight linked kit/pattern blocks: each keeps independent
-            samples, steps, length and sequence settings. Changes requested
-            during playback occur at the current pattern boundary without
-            stopping transport. Duplicate followed by A-H copies a pattern for
-            variation editing.
-
-            Extract the complete ZIP before launching KickLab.exe.
-          files: |
-            ${{ steps.package.outputs.zip }}
-            docs/KICK-${{ inputs.version }}-Mode-emploi-FR.pdf
-
-  windows-vst3:
-    if: ${{ startsWith(inputs.version, 'vst3-') }}
-    runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: experiments/kicklab
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Configure VST3 x64
-        id: configure
-        shell: pwsh
-        env:
-          KICK_RELEASE_VERSION: ${{ inputs.version }}
-        run: |
-          if ($env:KICK_RELEASE_VERSION -notmatch '^vst3-(\d+\.\d+\.\d+)$') { throw 'Expected vst3-X.Y.Z' }
-          $version = $Matches[1]
-          "version=$version" >> $env:GITHUB_OUTPUT
-          cmake -S ../.. -B build -A x64 -DKICK_BUILD_VST3=ON "-DKICK_VST3_VERSION=$version"
-
-      - name: Build VST3 and tests
-        run: cmake --build build --config Release --parallel 2 --target KickLabVST3 KickLab-VST3-Host-Test KickLab-Test KickLab
-
-      - name: Validate VST3 and audio engine
+      - name: Test engine and VST3 host
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - name: Smoke-test Windows interface
+      - name: Test Windows interface and A-to-B pad copy
         shell: pwsh
         run: |
           $app = 'build/incremental-port/Release/KickLab.exe'
@@ -387,49 +44,56 @@ jobs:
             throw 'KickLab did not complete the UI test.'
           }
 
-      - name: Assemble and verify VST3 ZIP
-        id: package
+      - name: Package portable app and VST3
         shell: pwsh
         env:
-          KICK_VST3_VERSION: ${{ steps.configure.outputs.version }}
+          KICK_VERSION: ${{ steps.docs.outputs.version }}
         run: |
-          $version = $env:KICK_VST3_VERSION
-          $folder = "dist/KickLab-VST3-Windows-x64-$version-preview"
+          $portable = "dist/KICK-Windows-x64-$env:KICK_VERSION"
+          $vst3 = "dist/KICK-VST3-Windows-x64-$env:KICK_VERSION"
+          $source = 'experiments/kicklab'
+          New-Item -ItemType Directory -Force "$portable/demo-kit", "$portable/profiles", $vst3 | Out-Null
+          Copy-Item build/incremental-port/Release/KickLab.exe "$portable/"
+          Copy-Item "$source/demo-kit/*.wav" "$portable/demo-kit/"
+          Copy-Item "$source/profiles/README.txt" "$portable/profiles/"
           $bundles = @(Get-ChildItem -LiteralPath 'build' -Recurse -Directory -Filter 'KICK Lab.vst3')
-          if ($bundles.Count -ne 1) { throw "Expected one VST3 bundle, found $($bundles.Count)" }
+          if ($bundles.Count -ne 1) { throw "Expected one VST3 bundle, found $($bundles.Count)." }
           $bundle = $bundles[0].FullName
           if (!(Test-Path -LiteralPath "$bundle/Contents/x86_64-win/KICK Lab.vst3" -PathType Leaf)) {
             throw 'Missing x64 plug-in binary.'
           }
           if (@(Get-ChildItem -LiteralPath "$bundle/Contents/Resources/demo-kit" -Filter '*.wav').Count -ne 16) {
-            throw 'Incomplete demo kit.'
+            throw 'Incomplete VST3 demo kit.'
           }
-          New-Item -ItemType Directory -Force $folder | Out-Null
-          Copy-Item -Recurse -LiteralPath $bundle -Destination "$folder/"
-          Copy-Item LIRE-MOI-VST3.txt,NOTICES.txt "$folder/"
-          Copy-Item "../../docs/KICK-$version-VST3-Mode-emploi-FR.pdf" "$folder/"
-          Copy-Item source/LICENSE "$folder/LICENSE"
-          Copy-Item source/vendor/tinyxml2/LICENSE.txt "$folder/TinyXML-2-LICENSE.txt"
-          Compress-Archive -Path $folder -DestinationPath "$folder.zip" -Force
-          "tag=v$version-vst3-preview" >> $env:GITHUB_OUTPUT
-          "zip=experiments/kicklab/$folder.zip" >> $env:GITHUB_OUTPUT
+          Copy-Item -LiteralPath $bundle -Recurse -Destination "$vst3/"
+          foreach ($folder in @($portable, $vst3)) {
+            Copy-Item LICENSE, "$source/NOTICES.txt", docs/KICK-Guide-FR-EN.pdf "$folder/"
+            Copy-Item "$source/source/vendor/tinyxml2/LICENSE.txt" "$folder/TinyXML-2-LICENSE.txt"
+          }
+          Compress-Archive -LiteralPath $portable -DestinationPath 'dist/KICK-Windows-x64.zip'
+          Compress-Archive -LiteralPath $vst3 -DestinationPath 'dist/KICK-VST3-Windows-x64.zip'
 
-      - name: Publish VST3 preview
+      - name: Publish official release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.package.outputs.tag }}
-          name: KICK Lab ${{ steps.configure.outputs.version }} — VST3 Windows x64
-          prerelease: true
+          tag_name: v${{ steps.docs.outputs.version }}
+          name: KICK Lab ${{ steps.docs.outputs.version }} · Windows x64
           target_commitish: ${{ github.sha }}
-          body: |
-            Instrument VST3 Windows x64 avec la surface de KICK Lab, le kit
-            de démo, les pads jouables en MIDI, le séquenceur et les FX.
-            La station de travail reçoit la sortie stéréo et fournit le
-            MIDI et le transport. Le niveau Master est automatisable.
-
-            Extrais l'archive et copie le dossier KICK Lab.vst3 dans ton
-            dossier VST3. Le guide français explique l'installation dans
-            Ableton Live et la restauration des projets et des samples.
+          make_latest: true
+          fail_on_unmatched_files: true
+          body_path: docs/releases/${{ steps.docs.outputs.version }}.md
           files: |
-            ${{ steps.package.outputs.zip }}
-            docs/KICK-${{ steps.configure.outputs.version }}-VST3-Mode-emploi-FR.pdf
+            dist/KICK-Windows-x64.zip
+            dist/KICK-VST3-Windows-x64.zip
+            docs/KICK-Guide-FR-EN.pdf
+
+      - name: Publish refreshed README
+        shell: bash
+        run: |
+          if ! git diff --quiet -- README.md; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add README.md
+            git commit -m 'Update README for the latest KICK Lab release'
+            git push origin HEAD:main
+          fi

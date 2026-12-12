@@ -1993,8 +1993,16 @@ void activateFutureCommand(int index){
     if(context==FutureContext::Mixer){
         if(index==0)mixerParameter=0;else if(index==1)mixerParameter=1;else if(index==2)showSurfaceMixer(0);else if(index==3)showSurfaceMixer(1);else if(index==4)selectStepTrack(stepTrack-1);else if(index==5)selectStepTrack(stepTrack+1);else if(index==6){engine.setTrackLevel(stepTrack,1);markProjectDirty();}else if(index==7){engine.setTrackPan(stepTrack,0);markProjectDirty();}else if(index==8)toggleTrackMute(stepTrack);else if(index==9)toggleTrackSolo(stepTrack);else if(index==10)showSurfaceMixer(mixerBank);else if(index==11)showSurfacePadMixer(padMixerBank);else if(index==12){engine.resetMeters();status=L"Crêtes réinitialisées.";}else if(index==13){engine.setVolume(1);markProjectDirty();}else if(index==14)showSurfaceProgram(surface.focusedDisplay);else if(index==15)showSurfaceInserts(surface.focusedDisplay);else if(index==16){sequencerView=false;}else showSurfaceHome();return;
     }
-    if(index==0){copiedPad=selected;copiedPadProgram=snapshot.program;status=L"Pad "+padName(selected)+L" copié avec ses layers et réglages.";}
-    else if(index==1){if(copiedPad<0||copiedPadProgram!=snapshot.program)status=L"La copie Pad actuelle appartient à un autre Program ; utilise COPY/PASTE KIT.";else {std::string error;if(engine.copyProgramPad(copiedPad,selected,error)){markProjectDirty();status=L"Pad collé vers "+padName(selected)+L".";}else status=wide(error);}}
+    if(index==0){
+        if(engine.copyPadToClipboard(selected))status=L"Pad "+padName(selected)+L" copié avec ses couches et réglages.";
+    }
+    else if(index==1){
+        std::string error;
+        if(engine.pastePadFromClipboard(selected,error)){
+            markProjectDirty();
+            status=L"Pad complet collé sur "+padName(selected)+L".";
+        }else status=wide(error);
+    }
     else if(index==2){engine.deleteProgramPad(selected);markProjectDirty();status=L"Pad "+padName(selected)+L" vidé.";}else if(index==3){auto edit=snapshot.edits[selected];const int color=edit.color;edit=lab::PadEdit{};edit.color=color;engine.setEdit(selected,edit);markProjectDirty();status=L"Réglages du pad remis à l'unité ; sample conservé.";}
     else if(index==4){copiedKitProgram=snapshot.program;status=L"Kit / Program "+number(copiedKitProgram+1)+L" copié.";}else if(index==5){if(copiedKitProgram<0)status=L"Aucun kit copié.";else {const int program=engine.duplicateProgram(copiedKitProgram,"Kit Copy");if(program<0)status=L"Aucun slot Program libre pour coller le kit.";else if(engine.assignProgramToSequence(snapshot.sequence,program)){programSelected=program;markProjectDirty();status=L"Kit collé dans un Program indépendant et assigné au pattern.";}}}else if(index==6)loadKit();else if(index==7)saveCurrentKit();else if(index==8)showSurfaceBrowser(surface.focusedDisplay);else if(index==9)showSurfacePrograms(surface.focusedDisplay);else if(index==10)showSurfaceProgram(surface.focusedDisplay);else if(index==11){showSurfaceProgram(surface.focusedDisplay);surface.displays[surface.focusedDisplay].page=4;}else if(index==12)showSurfaceInserts(surface.focusedDisplay);else if(index==13)showSurfacePadMixer(0);else if(index==14)play(selected);else if(index==15)toggleProgramPadMute(selected);else if(index==16){sequencerView=false;}else showSurfaceHome();
 }
