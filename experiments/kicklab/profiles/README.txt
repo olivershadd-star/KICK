@@ -1,17 +1,19 @@
-PROFIL MIDI PORTABLE KICK LAB
+PROFILS MIDI PORTABLES KICK LAB
 
-KICK Lab crée et met à jour dans ce dossier le fichier :
+KICK enregistre les assignations dans profiles, à côté de KickLab.exe.
 
-    MaschinePlus.kickmidi
-    LPD8.kickmidi
+  MaschinePlus.kickmidi    Surface principale, pads, CC, 4D et transport
+  LPD8.kickmidi            Pads A–H, contrôles et cibles des macros
 
-Ces fichiers contiennent les affectations MIDI apprises. Conservez ou copiez le
-dossier profiles avec KickLab.exe pour retrouver le mapping dans une nouvelle
-version portable.
+Une seconde copie est conservée dans %LOCALAPPDATA%\KICKLab\profiles.
+Lorsqu'un profil renseigné est remplacé, KICK garde sa version précédente
+dans le fichier .kickmidi.bak du même dossier.
 
-Maschine+ reste la surface principale. LPD8.kickmidi conserve ses huit pads
-A-H, ses huit potentiomètres M1-M8 et les cibles FX des macros. Le MPK Mini est
-détecté comme clavier mélodique et ne réutilise pas les commandes Maschine+.
+SETTINGS > Récupérer les profils MIDI recherche les profils manquants dans
+ces sauvegardes, les anciennes versions de KICK et la Corbeille Windows.
+Le résultat indique le chemin des fichiers trouvés. Cette recherche peut
+récupérer un dossier KICK encore présent dans la Corbeille.
 
-La commande SETTINGS > Sauvegarder le profil MIDI maintenant force l'écriture.
-La touche contextuelle SAVE MIDI de la page MIDI Control fait la même chose.
+MIDI CONTROL permet de sélectionner le port Maschine+ Virtual. Le LPD8
+peut être connecté en parallèle. SETTINGS > Sauvegarder les profils MIDI
+maintenant enregistre les deux profils.

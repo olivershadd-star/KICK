@@ -13,19 +13,19 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.2
+## Version 1.1.3
 
 ### Français
 
-- **MIDI CONTROL** ouvre le sélecteur au relâchement du clic et indique les ports réellement connectés ainsi que leur rôle.
-- **Maschine+ Virtual** peut être sélectionné avec le **LPD8 MK2** en parallèle. Si le port précédent a disparu, KICK recherche le port Virtual au démarrage.
-- Si Windows refuse un port, KICK affiche la cause et conserve la surface déjà connectée. Les assignations existantes sont conservées.
+- KICK libère la surface MIDI précédente avant de basculer entre les ports **Maschine+ MIDI** et **Maschine+ Virtual**. Si le pilote refuse le mode de réception habituel, KICK essaie la livraison MIDI par la fenêtre Windows. Les erreurs indiquent le port, l’étape et le code WinMM.
+- Un ancien profil portable vide ne masque plus un profil renseigné dans AppData. La réception MIDI et la fermeture du logiciel ne réécrivent plus les mappings. Les nouveaux enregistrements conservent une copie `.bak` des assignations précédentes.
+- **SETTINGS → Récupérer les profils MIDI** recherche les profils manquants de Maschine+ et LPD8 dans les sauvegardes, les anciens dossiers KICK et la Corbeille de l’utilisateur. Le message indique les fichiers retrouvés.
 
 ### English
 
-- **MIDI CONTROL** opens the input picker on mouse release and shows the inputs that are connected, along with their roles.
-- **Maschine+ Virtual** can run alongside the **LPD8 MK2**. If the last used port is unavailable, KICK looks for the Virtual port at startup.
-- If Windows rejects an input, KICK shows the reason and keeps the existing surface connection and mappings.
+- KICK releases the previous surface before switching between **Maschine+ MIDI** and **Maschine+ Virtual**. If the driver rejects standard MIDI callbacks, KICK tries WinMM window-message delivery. Errors include the port, the failing stage and the WinMM code.
+- A legacy empty portable profile can no longer hide a populated AppData profile. Receiving MIDI and closing KICK do not rewrite mappings. Saving keeps a `.bak` copy of the previous assignments.
+- **SETTINGS → Récupérer les profils MIDI** searches for missing Maschine+ and LPD8 profiles in backups, older KICK folders and the current user's Recycle Bin. The result shows the files it found.
 <!-- release-summary:end -->
 
 ## Français

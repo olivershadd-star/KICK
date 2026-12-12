@@ -33,7 +33,7 @@ smtg_enable_vst3_sdk()
 smtg_add_vst3plugin(KickLabVST3 PACKAGE_NAME "KICK Lab"
     SOURCES_LIST src/vst3.cpp src/windows.cpp
     "${SDK_ROOT}/public.sdk/source/vst/vstsinglecomponenteffect.cpp")
-target_link_libraries(KickLabVST3 PRIVATE kicklab_engine sdk winmm avrt comdlg32 shell32 gdi32 gdiplus ole32)
+target_link_libraries(KickLabVST3 PRIVATE kicklab_engine sdk winmm avrt comdlg32 shell32 gdi32 gdiplus ole32 advapi32 uuid)
 target_compile_definitions(KickLabVST3 PRIVATE
     UNICODE _UNICODE KICKLAB_HOSTED
     KICKLAB_VERSION=L"${KICK_VST3_VERSION}" KICKLAB_PLUGIN_VERSION="${KICK_VST3_VERSION}")

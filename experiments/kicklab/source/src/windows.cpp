@@ -34,6 +34,7 @@
 #include "wave_input.hpp"
 #include "hosted_editor.hpp"
 #include "demo_kit.hpp"
+#include "midi_profile_files.hpp"
 
 namespace {
 std::wstring wide(const std::string& s){if(s.empty())return {};int n=MultiByteToWideChar(CP_UTF8,0,s.data(),int(s.size()),nullptr,0);std::wstring r(n,0);MultiByteToWideChar(CP_UTF8,0,s.data(),int(s.size()),r.data(),n);return r;}
@@ -168,7 +169,7 @@ public:
     int audioRegionSelected=0;
     int qLinkBank=0, selectedQLink=0;
     std::array<lab::MidiCcBinding,lab::SurfaceMidiQLinks> midiQlinks{};std::array<lab::MidiPadBinding,lab::SurfaceMidiPads> midiPads{};std::array<lab::MidiCommandBinding,lab::MidiCommandCount> midiCommands{};int midiLearnTarget=-1,midiLearnPad=-1,midiLearnCommand=-1;unsigned midiLastPacked=0;unsigned midiMessageCount=0;bool midiProfileLoaded=false;std::wstring preferredMidiDevice;
-    std::array<lab::MidiPadBinding,8> lpdPads{};std::array<lab::MidiCcBinding,8> lpdKnobs{};std::array<MacroTarget,8> macroTargets{};std::filesystem::path lpdProfile;int lpdLearnPad=-1,lpdLearnKnob=-1,lastEffectPad=-1,lastEffectSlot=-1,lastEffectParameter=-1;
+    std::array<lab::MidiPadBinding,8> lpdPads{};std::array<lab::MidiCcBinding,8> lpdKnobs{};std::array<MacroTarget,8> macroTargets{};std::filesystem::path lpdProfile,lpdBackupProfile,lpdProfileSource;int lpdLearnPad=-1,lpdLearnKnob=-1,lastEffectPad=-1,lastEffectSlot=-1,lastEffectParameter=-1;
     int selectedMacro=0,macroDrag=-1,macroDragY=0;
     int looperBars=1;bool looperReverse=false;
     ULONGLONG lastTempoTap=0;
@@ -201,10 +202,10 @@ public:
         Gdiplus::GdiplusStartupInput startup;Gdiplus::GdiplusStartup(&gdiplusToken,&startup,nullptr);
         wchar_t path[32768];DWORD n=GetModuleFileNameW(nullptr,path,32768);base=std::filesystem::path(std::wstring(path,n)).parent_path();if(host)base=host->editorDirectory();library=base/L"samples";kitLibrary=base/L"kits";portableMidiProfile=base/L"profiles"/L"MaschinePlus.kickmidi";lpdProfile=base/L"profiles"/L"LPD8.kickmidi";appearanceDirectory=base/L"appearance";appearanceSettings=appearanceDirectory/L"KickLab.kicktheme";
         wchar_t local[32768];DWORD localSize=GetEnvironmentVariableW(L"LOCALAPPDATA",local,32768);const auto settingsRoot=localSize&&localSize<32768?std::filesystem::path(std::wstring(local,localSize))/L"KICKLab":base;
-        midiProfile=settingsRoot/L"profiles"/L"MaschinePlus.kickmidi";midiDeviceSettings=settingsRoot/L"midi-device.txt";
+        midiProfile=settingsRoot/L"profiles"/L"MaschinePlus.kickmidi";lpdBackupProfile=midiProfile.parent_path()/L"LPD8.kickmidi";midiDeviceSettings=settingsRoot/L"midi-device.txt";
         std::error_code ec;std::filesystem::create_directories(library,ec);std::filesystem::create_directories(kitLibrary/L"User",ec);std::filesystem::create_directories(appearanceDirectory,ec);for(auto& browser:browsers)browser.directory=library;std::filesystem::create_directories(midiProfile.parent_path(),ec);std::filesystem::create_directories(portableMidiProfile.parent_path(),ec);for(int i=0;i<8;++i){midiPorts[i].owner=this;midiPorts[i].index=i;lpdPads[i]={0,36+i};lpdKnobs[i].channel=0;lpdKnobs[i].cc=1+i;lpdKnobs[i].mode=lab::MidiCcMode::Absolute;}if(!host){loadMidiDevicePreference();loadMidiProfile();loadLpdProfile();SetCurrentDirectoryW(base.c_str());}loadAppearance();
     }
-    ~App(){cancelLibraryImport=true;if(!host){if(midiProfileLoaded||midiMessageCount)saveMidiProfile();saveLpdProfile();closeMidi();closeMidiOutput();audio.stop();}delete wallpaperImage;wallpaperImage=nullptr;if(gdiplusToken)Gdiplus::GdiplusShutdown(gdiplusToken);}
+    ~App(){cancelLibraryImport=true;if(!host){closeMidi();closeMidiOutput();audio.stop();}delete wallpaperImage;wallpaperImage=nullptr;if(gdiplusToken)Gdiplus::GdiplusShutdown(gdiplusToken);}
     void initialise(HWND h){window=h;if(host){
         hostRevision=host->restoredRevision();
         readHostedProject();
@@ -348,6 +349,27 @@ public:
             status=L"Sortie MIDI désactivée.";
         }else if(choice>1&&openMidiOutput(choice-2))saveMidiDevicePreference();
     }
+    MMRESULT startMidiInput(MidiPort& port,UINT id,bool& failedAtStart){
+        auto start=[&](DWORD mode,DWORD_PTR callback,DWORD_PTR context){
+            failedAtStart=false;
+            HMIDIIN opened{};
+            const MMRESULT result=midiInput.open(&opened,id,callback,context,mode);
+            if(result!=MMSYSERR_NOERROR)return result;
+            const MMRESULT started=midiInput.start(opened);
+            if(started!=MMSYSERR_NOERROR){
+                failedAtStart=true;
+                midiInput.close(opened);
+            }else port.handle=opened;
+            return started;
+        };
+        // Keep the original callback path and try WinMM's window delivery if
+        // the driver fails to initialise it. Busy ports need to be released.
+        MMRESULT result=start(CALLBACK_FUNCTION,reinterpret_cast<DWORD_PTR>(&midiCallback),
+            reinterpret_cast<DWORD_PTR>(&port));
+        if(result!=MMSYSERR_NOERROR&&result!=MMSYSERR_ALLOCATED&&window)
+            result=start(CALLBACK_WINDOW,reinterpret_cast<DWORD_PTR>(window),0);
+        return result;
+    }
     bool openMidiDevice(UINT id,MidiRole role,bool remember=false){
         if(host)return false;
         const auto name=midiDeviceName(id);
@@ -355,40 +377,50 @@ public:
             status=L"Ce port MIDI a disparu. Rouvre la liste des entrées.";
             return false;
         }
-        for(const auto& port:midiPorts)if(port.handle&&port.deviceId==int(id)){
-            status=L"MIDI connecté : "+port.name+L" · "+midiRoleLabel(port.role)+L".";
-            return true;
+        auto previous=midiPorts.end();
+        for(auto it=midiPorts.begin();it!=midiPorts.end();++it)if(it->handle){
+            if(it->deviceId==int(id)){
+                status=L"MIDI connecté : "+it->name+L" · "+midiRoleLabel(it->role)+L".";
+                return true;
+            }
+            if(role==MidiRole::Surface&&it->role==role)previous=it;
         }
-        const auto target=std::find_if(midiPorts.begin(),midiPorts.end(),[](const auto& port){return !port.handle;});
+        auto target=previous;
+        const int previousId=previous!=midiPorts.end()?previous->deviceId:-1;
+        const std::wstring previousName=previous!=midiPorts.end()?previous->name:L"";
+        if(target==midiPorts.end())
+            target=std::find_if(midiPorts.begin(),midiPorts.end(),[](const auto& port){return !port.handle;});
         if(target==midiPorts.end()){
             status=L"Nombre maximal d’entrées MIDI atteint.";
             return false;
         }
-        HMIDIIN opened{};
-        const MMRESULT result=midiInput.open(&opened,id,reinterpret_cast<DWORD_PTR>(&midiCallback),
-            reinterpret_cast<DWORD_PTR>(&*target),CALLBACK_FUNCTION);
+        // Maschine's DIN and Virtual endpoints can share driver resources.
+        // Release only the old surface before opening its replacement.
+        closeMidiPort(*target);
+        bool failedAtStart=false;
+        const MMRESULT result=startMidiInput(*target,id,failedAtStart);
         if(result!=MMSYSERR_NOERROR){
-            status=name+L" — "+midiInputError(result);
+            status=name+(failedAtStart?L" — démarrage du port : ":L" — ouverture du port : ")+
+                midiInputError(result)+L" (WinMM "+number(int(result))+L")";
+            bool restoreFailedAtStart=false;
+            if(previousId>=0&&midiDeviceName(UINT(previousId))==previousName&&
+               startMidiInput(*target,UINT(previousId),restoreFailedAtStart)==MMSYSERR_NOERROR){
+                target->deviceId=previousId;
+                target->name=previousName;
+                status+=L"\nEntrée précédente reconnectée : "+previousName+L".";
+            }
             return false;
         }
-        const MMRESULT started=midiInput.start(opened);
-        if(started!=MMSYSERR_NOERROR){
-            midiInput.close(opened);
-            status=name+L" — démarrage impossible. "+midiInputError(started);
-            return false;
-        }
-        if(role==MidiRole::Surface){
-            for(auto& port:midiPorts)if(port.role==role)closeMidiPort(port);
-            for(auto& binding:midiQlinks)binding.lastValue=-1;
-            for(auto& binding:midiCommands)binding.lastValue=-1;
-        }
-        target->handle=opened;
         target->name=name;
         target->deviceId=int(id);
         target->role=role;
-        if(remember&&role==MidiRole::Surface){
-            preferredMidiDevice=name;
-            saveMidiDevicePreference();
+        if(role==MidiRole::Surface){
+            for(auto& binding:midiQlinks)binding.lastValue=-1;
+            for(auto& binding:midiCommands)binding.lastValue=-1;
+            if(remember){
+                preferredMidiDevice=name;
+                saveMidiDevicePreference();
+            }
         }
         status=L"MIDI connecté : "+name+L" · "+midiRoleLabel(role)+L".";
         return true;
@@ -420,8 +452,12 @@ public:
         for(const auto& input:otherInputs)opened=openMidiDevice(input.first,input.second)||opened;
         return opened;
     }
-    bool loadMidiProfileFile(const std::filesystem::path& source){
-        std::ifstream file(source.u8string());if(!file)return false;
+    bool loadMidiProfileFile(const std::filesystem::path& source,bool requireMappings=false,bool currentProfile=false){
+        const auto contents=lab::midi_files::read(source);
+        const bool hasMappings=lab::midi_files::hasSettings(contents);
+        if(requireMappings&&!hasMappings&&
+           !(currentProfile&&contents.find("# Saved explicitly by KICK Lab")!=std::string::npos))return false;
+        std::istringstream file(contents);
         std::string signature;int version=0;file>>signature>>version;if(signature!="KICKMIDI"||(version<1||version>6))return false;
         std::array<lab::MidiCcBinding,lab::SurfaceMidiQLinks> loadedQlinks{};std::array<lab::MidiPadBinding,lab::SurfaceMidiPads> loadedPads{};std::array<lab::MidiCommandBinding,lab::MidiCommandCount> loadedCommands{};
         const int storedQlinks=version>=4?lab::SurfaceMidiQLinks:8;for(int expected=0;expected<storedQlinks;++expected){char record='Q';int index=-1,channel=-1,cc=-1,mode=0;if(version>=2)file>>record;if(!(file>>index>>channel>>cc>>mode)||record!='Q'||index!=expected||channel< -1||channel>15||cc< -1||cc>127||mode<0||mode>2)return false;loadedQlinks[index].channel=channel;loadedQlinks[index].cc=cc;loadedQlinks[index].mode=static_cast<lab::MidiCcMode>(mode);}
@@ -434,30 +470,102 @@ public:
             // browser folder. Rotation owns its CC exclusively.
             if(turn.kind==lab::MidiMessageKind::ControlChange)for(int target=0;target<lab::MidiCommandCount;++target){if(target==int(lab::MidiCommandTarget::Turn))continue;auto& other=loadedCommands[target];if(other.kind==turn.kind&&other.channel==turn.channel&&other.number==turn.number)other={};}
         }
-        midiQlinks=loadedQlinks;midiPads=loadedPads;midiCommands=loadedCommands;midiProfileLoaded=true;midiProfileSource=source;return true;
+        midiQlinks=loadedQlinks;midiPads=loadedPads;midiCommands=loadedCommands;midiProfileLoaded=hasMappings;midiProfileSource=source;return true;
     }
     bool writeMidiProfile(const std::filesystem::path& destination){
         std::error_code ec;std::filesystem::create_directories(destination.parent_path(),ec);if(ec)return false;
         auto temporary=destination;temporary+=L".tmp";std::ofstream file(temporary.u8string(),std::ios::trunc);if(!file)return false;
-        file<<"KICKMIDI 6\n";for(int index=0;index<int(midiQlinks.size());++index){const auto& binding=midiQlinks[index];file<<"Q "<<index<<' '<<binding.channel<<' '<<binding.cc<<' '<<int(binding.mode)<<'\n';}for(int index=0;index<int(midiPads.size());++index){const auto& binding=midiPads[index];file<<"P "<<index<<' '<<binding.channel<<' '<<binding.note<<'\n';}for(int index=0;index<lab::MidiCommandCount;++index){const auto& binding=midiCommands[index];file<<"C "<<index<<' '<<int(binding.kind)<<' '<<binding.channel<<' '<<binding.number<<' '<<int(binding.mode)<<' '<<int(binding.buttonMode)<<'\n';}file.close();if(!file)return false;
-        return MoveFileExW(temporary.c_str(),destination.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
+        file<<"KICKMIDI 6\n";for(int index=0;index<int(midiQlinks.size());++index){const auto& binding=midiQlinks[index];file<<"Q "<<index<<' '<<binding.channel<<' '<<binding.cc<<' '<<int(binding.mode)<<'\n';}for(int index=0;index<int(midiPads.size());++index){const auto& binding=midiPads[index];file<<"P "<<index<<' '<<binding.channel<<' '<<binding.note<<'\n';}for(int index=0;index<lab::MidiCommandCount;++index){const auto& binding=midiCommands[index];file<<"C "<<index<<' '<<int(binding.kind)<<' '<<binding.channel<<' '<<binding.number<<' '<<int(binding.mode)<<' '<<int(binding.buttonMode)<<'\n';}
+        file<<"# Saved explicitly by KICK Lab\n";
+        file.close();if(!file)return false;
+        return lab::midi_files::install(temporary,destination);
     }
-    bool saveMidiProfile(){const bool portable=writeMidiProfile(portableMidiProfile);const bool persistent=midiProfile==portableMidiProfile?portable:writeMidiProfile(midiProfile);if(portable||persistent){midiProfileLoaded=true;midiProfileSource=portable?portableMidiProfile:midiProfile;return true;}return false;}
+    bool saveMidiProfile(){
+        const bool portable=writeMidiProfile(portableMidiProfile);
+        const bool persistent=midiProfile==portableMidiProfile?portable:writeMidiProfile(midiProfile);
+        if(portable||persistent){
+            midiProfileSource=portable?portableMidiProfile:midiProfile;
+            midiProfileLoaded=lab::midi_files::hasSettings(lab::midi_files::read(midiProfileSource));
+        }
+        return portable||persistent;
+    }
+    std::vector<std::filesystem::path> midiProfileCandidates(bool extended)const {
+        using lab::midi_files::Candidates;
+        Candidates candidates;
+        candidates.addProfiles(portableMidiProfile.parent_path());
+        candidates.addProfiles(midiProfile.parent_path());
+        candidates.addPortableFolders(base.parent_path(),2);
+        if(extended){
+            candidates.addPortableFolders(Candidates::knownFolder(FOLDERID_Downloads),2);
+            candidates.addPortableFolders(Candidates::knownFolder(FOLDERID_Desktop),2);
+            candidates.addDeletedProfiles();
+        }
+        return candidates.newestFirst();
+    }
     bool loadMidiProfile(){
-        // The file beside the executable is authoritative for a portable build.
-        // AppData remains a fallback/backup when the application directory is read-only.
-        if(loadMidiProfileFile(portableMidiProfile)){if(midiProfile!=portableMidiProfile)writeMidiProfile(midiProfile);return true;}
-        if(portableMidiProfile!=midiProfile&&loadMidiProfileFile(midiProfile)){writeMidiProfile(portableMidiProfile);return true;}
-        std::filesystem::path newest;std::filesystem::file_time_type newestTime{};std::error_code ec;const auto parent=base.parent_path();
-        for(std::filesystem::directory_iterator it(parent,ec),end;!ec&&it!=end;it.increment(ec)){if(!it->is_directory(ec))continue;auto candidate=it->path()/L"profiles"/L"MaschinePlus.kickmidi";if(candidate==portableMidiProfile||!std::filesystem::is_regular_file(candidate,ec))continue;auto changed=std::filesystem::last_write_time(candidate,ec);if(!ec&&(newest.empty()||changed>newestTime)){newest=candidate;newestTime=changed;}}
-        if(!newest.empty()&&loadMidiProfileFile(newest)){saveMidiProfile();return true;}return false;
+        if(loadMidiProfileFile(portableMidiProfile,true,true)||loadMidiProfileFile(midiProfile,true,true))return true;
+        const auto candidates=midiProfileCandidates(false);
+        return std::any_of(candidates.begin(),candidates.end(),[this](const auto& source){
+            return loadMidiProfileFile(source,true);
+        });
+    }
+    bool writeLpdProfile(const std::filesystem::path& destination){
+        std::error_code error;
+        std::filesystem::create_directories(destination.parent_path(),error);
+        if(error)return false;
+        const auto temporary=lab::midi_files::sidecar(destination,L".tmp");
+        std::ofstream file(temporary.u8string(),std::ios::trunc);
+        if(!file)return false;
+        file<<std::setprecision(17)<<"KICKLPD8 1\n";
+        for(int i=0;i<8;++i)file<<"P "<<i<<' '<<lpdPads[i].channel<<' '<<lpdPads[i].note<<'\n';
+        for(int i=0;i<8;++i)
+            file<<"K "<<i<<' '<<lpdKnobs[i].channel<<' '<<lpdKnobs[i].cc<<' '<<macroTargets[i].pad
+                <<' '<<macroTargets[i].slot<<' '<<macroTargets[i].parameter<<' '<<macroTargets[i].value<<'\n';
+        file.close();
+        return file&&lab::midi_files::install(temporary,destination);
     }
     bool saveLpdProfile(){
-        std::error_code ec;std::filesystem::create_directories(lpdProfile.parent_path(),ec);if(ec)return false;auto temporary=lpdProfile;temporary+=L".tmp";std::ofstream file(temporary.u8string(),std::ios::trunc);if(!file)return false;file<<std::setprecision(17)<<"KICKLPD8 1\n";for(int i=0;i<8;++i)file<<"P "<<i<<' '<<lpdPads[i].channel<<' '<<lpdPads[i].note<<'\n';for(int i=0;i<8;++i)file<<"K "<<i<<' '<<lpdKnobs[i].channel<<' '<<lpdKnobs[i].cc<<' '<<macroTargets[i].pad<<' '<<macroTargets[i].slot<<' '<<macroTargets[i].parameter<<' '<<macroTargets[i].value<<'\n';file.close();if(!file)return false;return MoveFileExW(temporary.c_str(),lpdProfile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
+        const bool portable=writeLpdProfile(lpdProfile);
+        const bool persistent=lpdProfile==lpdBackupProfile?portable:writeLpdProfile(lpdBackupProfile);
+        if(portable||persistent)lpdProfileSource=portable?lpdProfile:lpdBackupProfile;
+        return portable||persistent;
+    }
+    bool loadLpdProfileFile(const std::filesystem::path& source){
+        const auto contents=lab::midi_files::read(source);
+        if(!lab::midi_files::hasSettings(contents))return false;
+        std::istringstream file(contents);std::string signature;int version=0;if(!(file>>signature>>version)||signature!="KICKLPD8"||version!=1)return false;
+        auto pads=lpdPads;auto knobs=lpdKnobs;auto targets=macroTargets;for(int expected=0;expected<8;++expected){char record=0;int index=-1,channel=-1,note=-1;if(!(file>>record>>index>>channel>>note)||record!='P'||index!=expected||channel< -1||channel>15||note< -1||note>127)return false;pads[index]={channel,note};}for(int expected=0;expected<8;++expected){char record=0;int index=-1,channel=-1,cc=-1,pad=-1,slot=-1,parameter=-1;double value=.5;if(!(file>>record>>index>>channel>>cc>>pad>>slot>>parameter>>value)||record!='K'||index!=expected||channel< -1||channel>15||cc< -1||cc>127||pad< -1||pad>=lab::Pads||slot< -1||slot>=lab::InsertSlots||parameter< -1||parameter>=lab::InsertParameters||!std::isfinite(value))return false;knobs[index].channel=channel;knobs[index].cc=cc;knobs[index].mode=lab::MidiCcMode::Absolute;targets[index]={pad,slot,parameter,std::clamp(value,0.,1.)};}lpdPads=pads;lpdKnobs=knobs;macroTargets=targets;lpdProfileSource=source;return true;
     }
     bool loadLpdProfile(){
-        std::ifstream file(lpdProfile.u8string());std::string signature;int version=0;if(!file||!(file>>signature>>version)||signature!="KICKLPD8"||version!=1)return false;
-        auto pads=lpdPads;auto knobs=lpdKnobs;auto targets=macroTargets;for(int expected=0;expected<8;++expected){char record=0;int index=-1,channel=-1,note=-1;if(!(file>>record>>index>>channel>>note)||record!='P'||index!=expected||channel< -1||channel>15||note< -1||note>127)return false;pads[index]={channel,note};}for(int expected=0;expected<8;++expected){char record=0;int index=-1,channel=-1,cc=-1,pad=-1,slot=-1,parameter=-1;double value=.5;if(!(file>>record>>index>>channel>>cc>>pad>>slot>>parameter>>value)||record!='K'||index!=expected||channel< -1||channel>15||cc< -1||cc>127||pad< -1||pad>=lab::Pads||slot< -1||slot>=lab::InsertSlots||parameter< -1||parameter>=lab::InsertParameters||!std::isfinite(value))return false;knobs[index].channel=channel;knobs[index].cc=cc;knobs[index].mode=lab::MidiCcMode::Absolute;targets[index]={pad,slot,parameter,std::clamp(value,0.,1.)};}lpdPads=pads;lpdKnobs=knobs;macroTargets=targets;return true;
+        if(loadLpdProfileFile(lpdProfile)||loadLpdProfileFile(lpdBackupProfile))return true;
+        const auto candidates=midiProfileCandidates(false);
+        return std::any_of(candidates.begin(),candidates.end(),[this](const auto& source){
+            return loadLpdProfileFile(source);
+        });
+    }
+    void recoverMidiProfiles(){
+        const auto candidates=midiProfileCandidates(true);
+        std::wstring report;
+        if(!midiProfileLoaded){
+            for(const auto& source:candidates)if(loadMidiProfileFile(source,true)){
+                const bool saved=saveMidiProfile();
+                report+=L"Maschine+ : "+source.wstring()+(saved?L"\nCopié dans les profils KICK.\n":L"\nChargé pour cette session.\n");
+                break;
+            }
+        }
+        const bool hasLpdSettings=!lpdProfileSource.empty()&&
+            lab::midi_files::hasSettings(lab::midi_files::read(lpdProfileSource));
+        if(!hasLpdSettings){
+            for(const auto& source:candidates)if(loadLpdProfileFile(source)){
+                const bool saved=saveLpdProfile();
+                report+=L"\nLPD8 : "+source.wstring()+(saved?L"\nCopié dans les profils KICK.\n":L"\nChargé pour cette session.\n");
+                break;
+            }
+        }
+        if(report.empty())report=midiProfileLoaded||hasLpdSettings?
+            L"Les profils déjà chargés sont conservés. Aucune autre sauvegarde utilisable trouvée.":
+            L"Aucun profil avec des assignations n’a été trouvé dans les sauvegardes, les dossiers KICK ou la Corbeille.";
+        MessageBoxW(window,report.c_str(),L"Récupération des profils MIDI",MB_OK|MB_ICONINFORMATION);
     }
     void setMacroValue(int macro,double value){
         if(macro<0||macro>=8)return;
@@ -668,6 +776,12 @@ public:
         const auto role=midiRoleFor(midiDeviceName(id));
         return openMidiDevice(id,role,role==MidiRole::Surface);
     }
+    void midiWindowData(HMIDIIN handle,unsigned packed){
+        const auto port=std::find_if(midiPorts.begin(),midiPorts.end(),[handle](const auto& input){
+            return input.handle&&input.handle==handle;
+        });
+        if(port!=midiPorts.end())midiData(packed,port->index);
+    }
     void midiMenu(){
         if(host){
             status=L"Entrée MIDI fournie par la piste VST3 de l’hôte.";
@@ -707,6 +821,7 @@ public:
             AppendMenuW(menu,MF_STRING,902,L"Sauvegarder les profils MIDI maintenant");
             AppendMenuW(menu,MF_STRING,903,L"Ouvrir le dossier portable des profils MIDI");
             AppendMenuW(menu,MF_STRING,904,L"Importer un ancien profil MIDI...");
+            AppendMenuW(menu,MF_STRING,913,L"Récupérer les profils MIDI...");
             AppendMenuW(menu,MF_STRING,905,L"Ouvrir la sauvegarde AppData");
         }
         POINT point;GetCursorPos(&point);
@@ -725,6 +840,7 @@ public:
             status=maschineSaved&&lpdSaved?L"Profils Maschine+ et LPD8 sauvegardés dans le dossier portable.":L"Échec de sauvegarde d'un profil MIDI.";
         }else if(choice==903)ShellExecuteW(window,L"open",portableMidiProfile.parent_path().c_str(),nullptr,nullptr,SW_SHOWNORMAL);
         else if(choice==904)importMidiProfile();
+        else if(choice==913)recoverMidiProfiles();
         else if(choice==905)ShellExecuteW(window,L"open",midiProfile.parent_path().c_str(),nullptr,nullptr,SW_SHOWNORMAL);
     }
     std::wstring choose(bool save,bool project,const std::filesystem::path& initial={},const std::wstring& suggested={}){std::vector<wchar_t> name(32768,0);if(!suggested.empty())std::copy_n(suggested.c_str(),std::min(suggested.size(),name.size()-1),name.data());auto initialText=initial.wstring();OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;dialog.lpstrFile=name.data();dialog.nMaxFile=DWORD(name.size());dialog.lpstrFilter=project?(save?L"Projet KICK Lab (*.kicklab)\0*.kicklab\0\0":L"Projets KICK (*.kicklab;*.kickPrj)\0*.kicklab;*.kickPrj\0\0"):L"Audio WAV (*.wav)\0*.wav\0\0";dialog.lpstrDefExt=project?L"kicklab":L"wav";dialog.lpstrInitialDir=initialText.empty()?nullptr:initialText.c_str();dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);if(save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog))return name.data();return {};}
@@ -1041,12 +1157,13 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=44;
+    static constexpr int InteractionSmokeSteps=45;
     void smokeTestMidiInputSelection(){
         static constexpr const wchar_t* names[]={L"LPD8 MK2",L"Maschine Plus MIDI",L"Maschine Plus Virtual"};
         static std::array<bool,3> openPorts{};
-        static bool midiBusy=false,midiStartFails=false;
+        static bool midiBusy=false,midiStartFails=false,usedWindowDelivery=false;
         App fixture;
+        fixture.window=window;
         fixture.preferredMidiDevice.clear();
         fixture.midiProfileLoaded=false;
         fixture.midiDeviceSettings=base/L"smoke-midi-device.txt";
@@ -1059,9 +1176,12 @@ public:
                 std::copy_n(names[id],std::wcslen(names[id])+1,caps->szPname);
                 return MMSYSERR_NOERROR;
             },
-            [](LPHMIDIIN handle,UINT id,DWORD_PTR,DWORD_PTR,DWORD)->MMRESULT{
+            [](LPHMIDIIN handle,UINT id,DWORD_PTR,DWORD_PTR,DWORD mode)->MMRESULT{
                 if(id>=openPorts.size())return MMSYSERR_BADDEVICEID;
                 if(openPorts[id]||(id==1&&midiBusy))return MMSYSERR_ALLOCATED;
+                if(id==1&&openPorts[2])return MMSYSERR_NOMEM;
+                if(id==2&&(openPorts[1]||mode==CALLBACK_FUNCTION))return MMSYSERR_ERROR;
+                if(id==2&&mode==CALLBACK_WINDOW)usedWindowDelivery=true;
                 openPorts[id]=true;
                 *handle=reinterpret_cast<HMIDIIN>(UINT_PTR(id+1));
                 return MMSYSERR_NOERROR;
@@ -1086,7 +1206,10 @@ public:
         if(!menu||!(GetMenuState(menu,MidiFirstDevice,MF_BYCOMMAND)&MF_CHECKED)||
            (GetMenuState(menu,MidiDisableAll,MF_BYCOMMAND)&(MF_CHECKED|MF_GRAYED)))smokeFailed=true;
         if(menu)DestroyMenu(menu);
-        if(!fixture.applyMidiInputChoice(MidiFirstDevice+2)||!openPorts[0]||!openPorts[2])smokeFailed=true;
+        if(!fixture.applyMidiInputChoice(MidiFirstDevice+2)||!openPorts[0]||!openPorts[2]||!usedWindowDelivery)
+            smokeFailed=true;
+        fixture.midiWindowData(reinterpret_cast<HMIDIIN>(UINT_PTR(3)),0x90u|(12u<<8)|(90u<<16));
+        if(fixture.midiMessageCount!=1)smokeFailed=true;
         midiBusy=true;
         if(fixture.applyMidiInputChoice(MidiFirstDevice+1)||!openPorts[2]||
            fixture.status.find(L"déjà utilisé")==std::wstring::npos)smokeFailed=true;
@@ -1104,6 +1227,43 @@ public:
         fixture.closeMidi();
         std::error_code error;
         std::filesystem::remove(fixture.midiDeviceSettings,error);
+    }
+    void smokeTestMidiProfileRecovery(){
+        const auto root=base/L"smoke-midi-recovery";
+        const auto current=root/L"KICK-new"/L"profiles";
+        const auto old=root/L"KICK-old"/L"KICK-portable"/L"profiles";
+        const auto backup=root/L"AppData"/L"profiles";
+        App fixture;
+        fixture.base=current.parent_path();
+        fixture.portableMidiProfile=current/L"MaschinePlus.kickmidi";
+        fixture.midiProfile=backup/L"MaschinePlus.kickmidi";
+        fixture.lpdProfile=current/L"LPD8.kickmidi";
+        fixture.lpdBackupProfile=backup/L"LPD8.kickmidi";
+        fixture.midiPads={};
+        fixture.midiQlinks={};
+        fixture.midiCommands={};
+        if(!fixture.writeMidiProfile(fixture.portableMidiProfile)){smokeFailed=true;return;}
+        auto legacyEmpty=lab::midi_files::read(fixture.portableMidiProfile);
+        const auto marker=legacyEmpty.find("# Saved explicitly by KICK Lab");
+        if(marker==std::string::npos){smokeFailed=true;return;}
+        legacyEmpty.erase(marker);
+        std::ofstream(fixture.portableMidiProfile.u8string(),std::ios::binary)<<legacyEmpty;
+        fixture.midiPads[0]={0,12};
+        if(!fixture.writeMidiProfile(fixture.midiProfile)){smokeFailed=true;return;}
+        const auto validProfile=lab::midi_files::read(fixture.midiProfile);
+        fixture.midiPads={};
+        if(!fixture.loadMidiProfile()||!fixture.midiPads[0].matches(0,12)||
+           lab::midi_files::read(fixture.midiProfile)!=validProfile||
+           lab::midi_files::read(fixture.portableMidiProfile)!=legacyEmpty)smokeFailed=true;
+        fixture.midiPads[0]={0,13};
+        if(!fixture.saveMidiProfile()||
+           lab::midi_files::read(lab::midi_files::sidecar(fixture.midiProfile,L".bak"))!=validProfile)
+            smokeFailed=true;
+        fixture.lpdPads[0]={2,51};
+        if(!fixture.writeLpdProfile(old/L"LPD8.kickmidi")){smokeFailed=true;return;}
+        fixture.lpdPads[0]={0,36};
+        if(!fixture.loadLpdProfile()||!fixture.lpdPads[0].matches(2,51)||!fixture.saveLpdProfile()||
+           !lab::midi_files::hasSettings(lab::midi_files::read(fixture.lpdBackupProfile)))smokeFailed=true;
     }
     void smokeTestMidiAutomation(){
         using T=lab::MidiCommandTarget;
@@ -1639,6 +1799,7 @@ public:
             break;
         }
         case 43:smokeTestMidiInputSelection();break;
+        case 44:smokeTestMidiProfileRecovery();break;
         default:break;
         }
         if(!failedBefore&&smokeFailed)smokeTrace<<"Assertion failed at step "<<(smokeStep-1)<<std::endl;
@@ -1746,6 +1907,12 @@ case WM_CLOSE:if(!app->host&&app->confirmDiscard())DestroyWindow(h);return 0;
 case WM_DROPFILES:{app->paintSnapshotDirty=true;HDROP drop=reinterpret_cast<HDROP>(w);wchar_t path[32768];POINT point{};DragQueryPoint(drop,&point);int x=point.x*DesignWidth/app->width,y=point.y*DesignHeight/app->height;if(app->tab==0&&!app->sequencerView&&app->padMode!=3){for(int p=0;p<16;++p)if(app->padBox(p).contains(x,y))app->selectPad(p);}else if(app->tab==1){for(int p=0;p<16;++p)if(Box{app->EditorOffsetX+28+p*71,110,65,42}.contains(x,y))app->selectPad(p);}if(DragQueryFileW(drop,0,path,32768))app->load(path);DragFinish(drop);InvalidateRect(h,nullptr,FALSE);return 0;}
 case SurfaceMessage:app->paintSnapshotDirty=true;app->dispatch({static_cast<lab::SurfaceAction>(w),int(l)});InvalidateRect(h,nullptr,FALSE);return 0;
 case MidiMessage:app->paintSnapshotDirty=true;app->midiData(unsigned(w),int(l));InvalidateRect(h,nullptr,FALSE);return 0;
+case MM_MIM_DATA:{
+    app->paintSnapshotDirty=true;
+    app->midiWindowData(reinterpret_cast<HMIDIIN>(w),unsigned(l));
+    InvalidateRect(h,nullptr,FALSE);
+    return 0;
+}
 case MM_WIM_DATA:{
     const auto result=app->waveInput.receive(h,reinterpret_cast<HWAVEIN>(w),reinterpret_cast<WAVEHDR*>(l));
     if(result!=MMSYSERR_NOERROR)app->status=L"Capture interrompue par le pilote audio.";
