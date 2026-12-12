@@ -139,6 +139,18 @@ private:
 class App {
 public:
     enum class MidiRole { Surface=0, Extension=1, Keyboard=2 };
+    struct MidiInputApi {
+        decltype(&midiInGetNumDevs) count=midiInGetNumDevs;
+        decltype(&midiInGetDevCapsW) caps=midiInGetDevCapsW;
+        decltype(&midiInOpen) open=midiInOpen;
+        decltype(&midiInStart) start=midiInStart;
+        decltype(&midiInStop) stop=midiInStop;
+        decltype(&midiInReset) reset=midiInReset;
+        decltype(&midiInClose) close=midiInClose;
+    };
+    MidiInputApi midiInput;
+    UINT midiPickerRelease=0;
+
     struct MidiPort { App* owner=nullptr;HMIDIIN handle{};int deviceId=-1;MidiRole role=MidiRole::Surface;std::wstring name;int index=-1; };
     struct MacroTarget { int pad=-1,slot=-1,parameter=-1;double value=.5; };
     std::unique_ptr<lab::Engine> engineOwner;
@@ -147,7 +159,7 @@ public:
     uint64_t hostRevision=0;
     lab::SurfaceState surface;AudioOutput audio{engine,host};HWND window{};std::filesystem::path base,library,kitLibrary,midiProfile,portableMidiProfile,midiDeviceSettings,midiProfileSource,currentProject,importedProject,appearanceDirectory,appearanceSettings,wallpaperPath;
     std::array<BrowserState,lab::SurfaceDisplays> browsers{};
-    int selected=0,tab=0;bool smoke=false,smokeFailed=false;int smokeStep=0;ULONGLONG smokeDeadline=0;UINT audioId=WAVE_MAPPER;std::array<MidiPort,8> midiPorts{};int midiId=-1;
+    int selected=0,tab=0;bool smoke=false,smokeFailed=false;int smokeStep=0;ULONGLONG smokeDeadline=0;UINT audioId=WAVE_MAPPER;std::array<MidiPort,8> midiPorts{};
     std::ofstream smokeTrace;
     std::string smokeSampleBeforeEdit;
     HMIDIOUT midiOutput{};
@@ -225,10 +237,54 @@ public:
         status=L"Transport hôte actif · utilise Play et Stop dans le DAW, ou désactive le suivi dans Settings.";
         return false;
     }
-    void closeMidi(){for(auto& port:midiPorts)if(port.handle){midiInStop(port.handle);midiInReset(port.handle);midiInClose(port.handle);port.handle=nullptr;port.deviceId=-1;port.name.clear();}midiId=-1;}
-    void closeMidiRole(MidiRole role){for(auto& port:midiPorts)if(port.handle&&port.role==role){midiInStop(port.handle);midiInReset(port.handle);midiInClose(port.handle);port.handle=nullptr;port.deviceId=-1;port.name.clear();}if(role==MidiRole::Surface)midiId=-1;}
-    static void CALLBACK midiCallback(HMIDIIN,UINT message,DWORD_PTR instance,DWORD_PTR packed,DWORD_PTR){if(message==MIM_DATA){auto* port=reinterpret_cast<MidiPort*>(instance);if(port&&port->owner)PostMessageW(port->owner->window,MidiMessage,static_cast<WPARAM>(packed&0xffffff),static_cast<LPARAM>(port->index));}}
-    std::wstring midiDeviceName(UINT id)const{MIDIINCAPSW cap{};return midiInGetDevCapsW(id,&cap,sizeof(cap))==MMSYSERR_NOERROR?std::wstring(cap.szPname):std::wstring();}
+    void closeMidiPort(MidiPort& port){
+        if(!port.handle)return;
+        midiInput.stop(port.handle);
+        midiInput.reset(port.handle);
+        midiInput.close(port.handle);
+        port.handle=nullptr;
+        port.deviceId=-1;
+        port.name.clear();
+    }
+    void closeMidi(){for(auto& port:midiPorts)closeMidiPort(port);}
+    bool anyMidiInput()const {
+        return std::any_of(midiPorts.begin(),midiPorts.end(),[](const auto& port){return port.handle!=nullptr;});
+    }
+    static void CALLBACK midiCallback(HMIDIIN,UINT message,DWORD_PTR instance,DWORD_PTR packed,DWORD_PTR){
+        if(message!=MIM_DATA)return;
+        auto* port=reinterpret_cast<MidiPort*>(instance);
+        if(port&&port->owner)PostMessageW(port->owner->window,MidiMessage,
+            static_cast<WPARAM>(packed&0xffffff),static_cast<LPARAM>(port->index));
+    }
+    std::wstring midiDeviceName(UINT id)const{
+        MIDIINCAPSW caps{};
+        return midiInput.caps(id,&caps,sizeof(caps))==MMSYSERR_NOERROR?std::wstring(caps.szPname):std::wstring();
+    }
+    static std::wstring lowerMidiName(std::wstring name){
+        std::transform(name.begin(),name.end(),name.begin(),[](wchar_t c){return wchar_t(std::towlower(c));});
+        return name;
+    }
+    static MidiRole midiRoleFor(const std::wstring& name){
+        const auto lower=lowerMidiName(name);
+        if(lower.find(L"lpd8")!=std::wstring::npos)return MidiRole::Extension;
+        if(lower.find(L"mpk mini")!=std::wstring::npos||lower.find(L"mpkmini")!=std::wstring::npos)
+            return MidiRole::Keyboard;
+        return MidiRole::Surface;
+    }
+    static const wchar_t* midiRoleLabel(MidiRole role){
+        switch(role){
+            case MidiRole::Extension:return L"extension LPD8";
+            case MidiRole::Keyboard:return L"clavier mélodique";
+            default:return L"surface principale";
+        }
+    }
+    static std::wstring midiInputError(MMRESULT result){
+        if(result==MMSYSERR_ALLOCATED)return L"Ce port est déjà utilisé. Ferme l’application qui l’utilise, puis réessaie.";
+        wchar_t message[256]{};
+        if(midiInGetErrorTextW(result,message,DWORD(std::size(message)))==MMSYSERR_NOERROR&&message[0])
+            return message;
+        return L"Erreur MIDI Windows "+number(int(result))+L".";
+    }
     void loadMidiDevicePreference(){
         std::ifstream file(midiDeviceSettings.u8string());std::string name;
         if(std::getline(file,name))preferredMidiDevice=wide(name);
@@ -294,12 +350,75 @@ public:
     }
     bool openMidiDevice(UINT id,MidiRole role,bool remember=false){
         if(host)return false;
-        for(const auto& port:midiPorts)if(port.handle&&port.deviceId==int(id))return true;if(role==MidiRole::Surface)closeMidiRole(role);MidiPort* target=nullptr;for(auto& port:midiPorts)if(!port.handle){target=&port;break;}if(!target){status=L"Nombre maximal d'entrées MIDI atteint.";return false;}target->role=role;target->deviceId=int(id);target->name=midiDeviceName(id);MMRESULT result=midiInOpen(&target->handle,id,reinterpret_cast<DWORD_PTR>(&midiCallback),reinterpret_cast<DWORD_PTR>(target),CALLBACK_FUNCTION);if(result!=MMSYSERR_NOERROR){target->handle=nullptr;target->deviceId=-1;status=L"Impossible d'ouvrir cette entrée MIDI.";return false;}
-        result=midiInStart(target->handle);if(result!=MMSYSERR_NOERROR){midiInClose(target->handle);target->handle=nullptr;target->deviceId=-1;status=L"Entrée MIDI ouverte, mais impossible de la démarrer.";return false;}if(role==MidiRole::Surface){midiId=int(id);if(remember){preferredMidiDevice=target->name;saveMidiDevicePreference();}}status=L"MIDI connecté : "+target->name+(role==MidiRole::Surface?L" · surface principale.":role==MidiRole::Extension?L" · extension LPD8.":L" · clavier mélodique.");return true;
+        const auto name=midiDeviceName(id);
+        if(name.empty()){
+            status=L"Ce port MIDI a disparu. Rouvre la liste des entrées.";
+            return false;
+        }
+        for(const auto& port:midiPorts)if(port.handle&&port.deviceId==int(id)){
+            status=L"MIDI connecté : "+port.name+L" · "+midiRoleLabel(port.role)+L".";
+            return true;
+        }
+        const auto target=std::find_if(midiPorts.begin(),midiPorts.end(),[](const auto& port){return !port.handle;});
+        if(target==midiPorts.end()){
+            status=L"Nombre maximal d’entrées MIDI atteint.";
+            return false;
+        }
+        HMIDIIN opened{};
+        const MMRESULT result=midiInput.open(&opened,id,reinterpret_cast<DWORD_PTR>(&midiCallback),
+            reinterpret_cast<DWORD_PTR>(&*target),CALLBACK_FUNCTION);
+        if(result!=MMSYSERR_NOERROR){
+            status=name+L" — "+midiInputError(result);
+            return false;
+        }
+        const MMRESULT started=midiInput.start(opened);
+        if(started!=MMSYSERR_NOERROR){
+            midiInput.close(opened);
+            status=name+L" — démarrage impossible. "+midiInputError(started);
+            return false;
+        }
+        if(role==MidiRole::Surface){
+            for(auto& port:midiPorts)if(port.role==role)closeMidiPort(port);
+            for(auto& binding:midiQlinks)binding.lastValue=-1;
+            for(auto& binding:midiCommands)binding.lastValue=-1;
+        }
+        target->handle=opened;
+        target->name=name;
+        target->deviceId=int(id);
+        target->role=role;
+        if(remember&&role==MidiRole::Surface){
+            preferredMidiDevice=name;
+            saveMidiDevicePreference();
+        }
+        status=L"MIDI connecté : "+name+L" · "+midiRoleLabel(role)+L".";
+        return true;
     }
     bool autoConnectMidi(){
-        int preferred=-1,virtualMaschine=-1,onlyMaschine=-1,maschineCount=0;std::vector<int> extensions,keyboards;for(UINT id=0;id<midiInGetNumDevs();++id){const auto name=midiDeviceName(id);if(!preferredMidiDevice.empty()&&CompareStringOrdinal(name.c_str(),-1,preferredMidiDevice.c_str(),-1,TRUE)==CSTR_EQUAL)preferred=int(id);std::wstring lower=name;std::transform(lower.begin(),lower.end(),lower.begin(),[](wchar_t c){return wchar_t(std::towlower(c));});if(lower.find(L"maschine")!=std::wstring::npos){onlyMaschine=int(id);++maschineCount;if(lower.find(L"virtual")!=std::wstring::npos)virtualMaschine=int(id);}if(lower.find(L"lpd8")!=std::wstring::npos)extensions.push_back(int(id));if(lower.find(L"mpk mini")!=std::wstring::npos||lower.find(L"mpkmini")!=std::wstring::npos)keyboards.push_back(int(id));}
-        const int choice=preferred>=0?preferred:preferredMidiDevice.empty()?(virtualMaschine>=0?virtualMaschine:(maschineCount==1?onlyMaschine:-1)):-1;bool opened=choice>=0&&openMidiDevice(UINT(choice),MidiRole::Surface,true);for(int id:extensions)opened=openMidiDevice(UINT(id),MidiRole::Extension)||opened;for(int id:keyboards)opened=openMidiDevice(UINT(id),MidiRole::Keyboard)||opened;return opened;
+        int preferred=-1,virtualMaschine=-1,onlyMaschine=-1,maschineCount=0;
+        std::vector<std::pair<UINT,MidiRole>> otherInputs;
+        for(UINT id=0,count=midiInput.count();id<count;++id){
+            const auto name=midiDeviceName(id);
+            if(name.empty())continue;
+            const auto role=midiRoleFor(name);
+            if(role!=MidiRole::Surface){
+                otherInputs.emplace_back(id,role);
+                continue;
+            }
+            if(!preferredMidiDevice.empty()&&CompareStringOrdinal(name.c_str(),-1,preferredMidiDevice.c_str(),-1,TRUE)==CSTR_EQUAL)
+                preferred=int(id);
+            const auto lower=lowerMidiName(name);
+            if(lower.find(L"maschine")!=std::wstring::npos){
+                onlyMaschine=int(id);
+                ++maschineCount;
+                if(lower.find(L"virtual")!=std::wstring::npos)virtualMaschine=int(id);
+            }
+        }
+        bool opened=preferred>=0&&openMidiDevice(UINT(preferred),MidiRole::Surface,true);
+        const int fallback=virtualMaschine>=0?virtualMaschine:maschineCount==1?onlyMaschine:-1;
+        if(!opened&&fallback>=0&&fallback!=preferred)
+            opened=openMidiDevice(UINT(fallback),MidiRole::Surface,true);
+        for(const auto& input:otherInputs)opened=openMidiDevice(input.first,input.second)||opened;
+        return opened;
     }
     bool loadMidiProfileFile(const std::filesystem::path& source){
         std::ifstream file(source.u8string());if(!file)return false;
@@ -517,7 +636,53 @@ public:
             else {int delta=lab::midiCcDelta(binding.mode,data2);if(delta)dispatch({lab::SurfaceAction::QLinkTurn,knob,delta,display});}
         }
     }
-    void midiMenu(){if(host){status=L"Entrée MIDI fournie par la piste VST3 de l’hôte.";return;}HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING|(midiId<0?MF_CHECKED:0),500,L"Désactiver toutes les entrées");for(UINT i=0;i<midiInGetNumDevs();++i){bool active=false;for(const auto& port:midiPorts)active=active||(port.handle&&port.deviceId==int(i));AppendMenuW(menu,MF_STRING|(active?MF_CHECKED:0),501+i,midiDeviceName(i).c_str());}POINT p;GetCursorPos(&p);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);DestroyMenu(menu);if(!choice)return;if(choice>500){const UINT id=UINT(choice-501);auto name=midiDeviceName(id),lower=name;std::transform(lower.begin(),lower.end(),lower.begin(),[](wchar_t c){return wchar_t(std::towlower(c));});const auto role=lower.find(L"lpd8")!=std::wstring::npos?MidiRole::Extension:(lower.find(L"mpk mini")!=std::wstring::npos||lower.find(L"mpkmini")!=std::wstring::npos)?MidiRole::Keyboard:MidiRole::Surface;openMidiDevice(id,role,role==MidiRole::Surface);}else{closeMidi();preferredMidiDevice.clear();saveMidiDevicePreference();status=L"MIDI désactivé.";}}
+    static constexpr UINT MidiDisableAll=500,MidiFirstDevice=501;
+    HMENU createMidiInputMenu()const {
+        HMENU menu=CreatePopupMenu();
+        if(!menu)return nullptr;
+        for(UINT id=0,count=midiInput.count();id<count;++id){
+            const auto name=midiDeviceName(id);
+            if(name.empty())continue;
+            const bool connected=std::any_of(midiPorts.begin(),midiPorts.end(),[id](const auto& port){
+                return port.handle&&port.deviceId==int(id);
+            });
+            const auto label=name+L" · "+midiRoleLabel(midiRoleFor(name));
+            AppendMenuW(menu,MF_STRING|(connected?MF_CHECKED:0),MidiFirstDevice+id,label.c_str());
+        }
+        if(GetMenuItemCount(menu)==0)
+            AppendMenuW(menu,MF_STRING|MF_GRAYED,0,L"Aucune entrée MIDI détectée");
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+        AppendMenuW(menu,MF_STRING|(anyMidiInput()?0:MF_GRAYED),MidiDisableAll,L"Désactiver toutes les entrées");
+        return menu;
+    }
+    bool applyMidiInputChoice(UINT choice){
+        if(choice==MidiDisableAll){
+            closeMidi();
+            preferredMidiDevice.clear();
+            saveMidiDevicePreference();
+            status=L"MIDI désactivé.";
+            return true;
+        }
+        if(choice<MidiFirstDevice)return false;
+        const UINT id=choice-MidiFirstDevice;
+        const auto role=midiRoleFor(midiDeviceName(id));
+        return openMidiDevice(id,role,role==MidiRole::Surface);
+    }
+    void midiMenu(){
+        if(host){
+            status=L"Entrée MIDI fournie par la piste VST3 de l’hôte.";
+            return;
+        }
+        HMENU menu=createMidiInputMenu();
+        if(!menu)return;
+        POINT point{};
+        GetCursorPos(&point);
+        const UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,
+            point.x,point.y,0,window,nullptr);
+        DestroyMenu(menu);
+        if(choice&&!applyMidiInputChoice(choice))
+            MessageBoxW(window,status.c_str(),L"Entrée MIDI KICK",MB_OK|MB_ICONWARNING);
+    }
     void audioMenu(){if(host){status=L"Sortie audio fournie par l’hôte VST3.";return;}HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING|(audioId==WAVE_MAPPER?MF_CHECKED:0),600,L"Sortie Windows par défaut");for(UINT i=0;i<waveOutGetNumDevs();++i){WAVEOUTCAPSW cap{};waveOutGetDevCapsW(i,&cap,sizeof(cap));AppendMenuW(menu,MF_STRING|(i==audioId?MF_CHECKED:0),601+i,cap.szPname);}POINT p;GetCursorPos(&p);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);DestroyMenu(menu);if(choice){audioId=choice==600?WAVE_MAPPER:UINT(choice-601);audio.start(audioId);status=L"Changement de sortie audio...";}}
     std::filesystem::path chooseMidiProfile(){std::vector<wchar_t> name(32768,0);OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;dialog.lpstrFile=name.data();dialog.nMaxFile=DWORD(name.size());dialog.lpstrFilter=L"Profil MIDI KICK (*.kickmidi)\0*.kickmidi\0Tous les fichiers\0*.*\0\0";dialog.lpstrDefExt=L"kickmidi";dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_FILEMUSTEXIST;return GetOpenFileNameW(&dialog)?std::filesystem::path(name.data()):std::filesystem::path();}
     void importMidiProfile(){const auto source=chooseMidiProfile();if(source.empty())return;if(!loadMidiProfileFile(source)){MessageBoxW(window,L"Ce fichier n'est pas un profil KICKMIDI valide (versions 1 à 6).",L"Importer le profil MIDI",MB_OK|MB_ICONINFORMATION);return;}const bool saved=saveMidiProfile();status=L"Profil MIDI importé : "+source.filename().wstring()+(saved?L" · conservé pour les prochains lancements.":L" · chargé, mais copie permanente impossible.");}
@@ -876,7 +1041,70 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=43;
+    static constexpr int InteractionSmokeSteps=44;
+    void smokeTestMidiInputSelection(){
+        static constexpr const wchar_t* names[]={L"LPD8 MK2",L"Maschine Plus MIDI",L"Maschine Plus Virtual"};
+        static std::array<bool,3> openPorts{};
+        static bool midiBusy=false,midiStartFails=false;
+        App fixture;
+        fixture.preferredMidiDevice.clear();
+        fixture.midiProfileLoaded=false;
+        fixture.midiDeviceSettings=base/L"smoke-midi-device.txt";
+        fixture.lpdProfile=base/L"smoke-lpd.kickmidi";
+        openPorts={};
+        fixture.midiInput={
+            []()->UINT{return 3;},
+            [](UINT_PTR id,LPMIDIINCAPSW caps,UINT)->MMRESULT{
+                if(id>=std::size(names))return MMSYSERR_BADDEVICEID;
+                std::copy_n(names[id],std::wcslen(names[id])+1,caps->szPname);
+                return MMSYSERR_NOERROR;
+            },
+            [](LPHMIDIIN handle,UINT id,DWORD_PTR,DWORD_PTR,DWORD)->MMRESULT{
+                if(id>=openPorts.size())return MMSYSERR_BADDEVICEID;
+                if(openPorts[id]||(id==1&&midiBusy))return MMSYSERR_ALLOCATED;
+                openPorts[id]=true;
+                *handle=reinterpret_cast<HMIDIIN>(UINT_PTR(id+1));
+                return MMSYSERR_NOERROR;
+            },
+            [](HMIDIIN handle)->MMRESULT{
+                return UINT_PTR(handle)==2&&midiStartFails?MMSYSERR_ERROR:MMSYSERR_NOERROR;
+            },
+            [](HMIDIIN)->MMRESULT{return MMSYSERR_NOERROR;},
+            [](HMIDIIN)->MMRESULT{return MMSYSERR_NOERROR;},
+            [](HMIDIIN handle)->MMRESULT{
+                openPorts[UINT_PTR(handle)-1]=false;
+                return MMSYSERR_NOERROR;
+            }
+        };
+        auto menu=fixture.createMidiInputMenu();
+        if(!menu||GetMenuItemID(menu,0)!=MidiFirstDevice||
+           !(GetMenuState(menu,MidiDisableAll,MF_BYCOMMAND)&MF_GRAYED))smokeFailed=true;
+        if(menu)DestroyMenu(menu);
+        fixture.midiPads[0]={0,12};
+        if(!fixture.applyMidiInputChoice(MidiFirstDevice)||!fixture.anyMidiInput())smokeFailed=true;
+        menu=fixture.createMidiInputMenu();
+        if(!menu||!(GetMenuState(menu,MidiFirstDevice,MF_BYCOMMAND)&MF_CHECKED)||
+           (GetMenuState(menu,MidiDisableAll,MF_BYCOMMAND)&(MF_CHECKED|MF_GRAYED)))smokeFailed=true;
+        if(menu)DestroyMenu(menu);
+        if(!fixture.applyMidiInputChoice(MidiFirstDevice+2)||!openPorts[0]||!openPorts[2])smokeFailed=true;
+        midiBusy=true;
+        if(fixture.applyMidiInputChoice(MidiFirstDevice+1)||!openPorts[2]||
+           fixture.status.find(L"déjà utilisé")==std::wstring::npos)smokeFailed=true;
+        midiBusy=false;
+        midiStartFails=true;
+        if(fixture.applyMidiInputChoice(MidiFirstDevice+1)||openPorts[1]||!openPorts[2])smokeFailed=true;
+        midiStartFails=false;
+        if(!fixture.applyMidiInputChoice(MidiFirstDevice+1)||!openPorts[0]||!openPorts[1]||
+           openPorts[2]||!fixture.midiPads[0].matches(0,12))smokeFailed=true;
+        fixture.applyMidiInputChoice(MidiDisableAll);
+        if(fixture.anyMidiInput())smokeFailed=true;
+        fixture.preferredMidiDevice=L"Ancien port absent";
+        if(!fixture.autoConnectMidi()||!openPorts[0]||openPorts[1]||!openPorts[2]||
+           fixture.preferredMidiDevice!=names[2])smokeFailed=true;
+        fixture.closeMidi();
+        std::error_code error;
+        std::filesystem::remove(fixture.midiDeviceSettings,error);
+    }
     void smokeTestMidiAutomation(){
         using T=lab::MidiCommandTarget;
         const auto savedCommands=midiCommands;
@@ -1410,6 +1638,7 @@ public:
                state.layers[0][1].name!="02-Snare"||!state.paths[1].empty())smokeFailed=true;
             break;
         }
+        case 43:smokeTestMidiInputSelection();break;
         default:break;
         }
         if(!failedBefore&&smokeFailed)smokeTrace<<"Assertion failed at step "<<(smokeStep-1)<<std::endl;
@@ -1493,7 +1722,14 @@ case WM_TIMER:app->refreshHostedProject();app->pollLibraryImport();app->drainMid
 case WM_LBUTTONDOWN:case WM_RBUTTONDOWN:if(app->host)SetFocus(h);app->paintSnapshotDirty=true;try{app->click(GET_X_LPARAM(l)*DesignWidth/std::max(1,app->width),GET_Y_LPARAM(l)*DesignHeight/std::max(1,app->height),msg==WM_RBUTTONDOWN);}catch(const std::exception& error){app->status=L"Erreur de commande : "+wide(error.what());app->smokeFailed=app->smoke;}catch(...){app->status=L"Erreur de commande Windows inconnue.";app->smokeFailed=app->smoke;}InvalidateRect(h,nullptr,FALSE);return 0;
 case WM_LBUTTONDBLCLK:app->paintSnapshotDirty=true;try{app->doubleClick(GET_X_LPARAM(l)*DesignWidth/std::max(1,app->width),GET_Y_LPARAM(l)*DesignHeight/std::max(1,app->height));}catch(const std::exception& error){app->status=L"Erreur de double-clic : "+wide(error.what());app->smokeFailed=app->smoke;}catch(...){app->status=L"Erreur de double-clic Windows inconnue.";app->smokeFailed=app->smoke;}InvalidateRect(h,nullptr,FALSE);return 0;
 case WM_MOUSEMOVE:{int x=GET_X_LPARAM(l)*DesignWidth/app->width,y=GET_Y_LPARAM(l)*DesignHeight/app->height;if(app->macroDrag>=0){app->paintSnapshotDirty=true;app->moveMacroDrag(y);InvalidateRect(h,nullptr,FALSE);}else if(app->surfaceDragDisplay>=0){app->paintSnapshotDirty=true;app->surfacePointer(y);InvalidateRect(h,nullptr,FALSE);}else if(app->editorDrag){app->paintSnapshotDirty=true;app->editorPointer(x,y);InvalidateRect(h,nullptr,FALSE);}return 0;}
-case WM_LBUTTONUP:{
+case WM_RBUTTONUP:case WM_LBUTTONUP:{
+    if(app->midiPickerRelease==msg){
+        app->midiPickerRelease=0;
+        app->midiMenu();
+        InvalidateRect(h,nullptr,FALSE);
+        return 0;
+    }
+    if(msg==WM_RBUTTONUP)return 0;
     const bool endedNote=app->endLiveMelody(app->mouseMelody);
     if(endedNote)app->paintSnapshotDirty=true;
     if(endedNote||app->editorDrag||app->surfaceDragDisplay>=0||app->macroDrag>=0){
@@ -1502,7 +1738,7 @@ case WM_LBUTTONUP:{
     return 0;
 }
 case WM_CAPTURECHANGED:if(app->endLiveMelody(app->mouseMelody))app->paintSnapshotDirty=true;app->editorDrag=0;app->surfaceDragDisplay=-1;app->surfaceDragKnob=-1;app->macroDrag=-1;return 0;
-case WM_KILLFOCUS:for(auto& held:app->computerMelody)if(app->endLiveMelody(held))app->paintSnapshotDirty=true;return 0;
+case WM_KILLFOCUS:app->midiPickerRelease=0;for(auto& held:app->computerMelody)if(app->endLiveMelody(held))app->paintSnapshotDirty=true;return 0;
 case WM_MOUSEWHEEL:{app->paintSnapshotDirty=true;POINT point{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(h,&point);int x=point.x*DesignWidth/app->width,y=point.y*DesignHeight/app->height;if(!app->surfaceWheel(x,y,GET_WHEEL_DELTA_WPARAM(w))&&!app->editorWheel(x,y,GET_WHEEL_DELTA_WPARAM(w)))app->dispatch({lab::SurfaceAction::TempoDelta,0,GET_WHEEL_DELTA_WPARAM(w)>0?1:-1});InvalidateRect(h,nullptr,FALSE);return 0;}
 case WM_KEYDOWN:app->paintSnapshotDirty=true;if(w==VK_SHIFT)app->dispatch({lab::SurfaceAction::Shift,0,0,0,true});else app->key(w,l);return 0;
 case WM_KEYUP:app->paintSnapshotDirty=true;if(w==VK_SHIFT)app->dispatch({lab::SurfaceAction::Shift,0,0,0,false});else for(int p=0;p<16;++p)if(w==WPARAM(keys[p])){app->dispatch({lab::SurfaceAction::PadPress,p,0,0,false});break;}return 0;

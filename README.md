@@ -13,21 +13,19 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.1
+## Version 1.1.2
 
 ### Français
 
-Première publication officielle de KICK Lab dans ce dépôt. Elle est issue du socle Windows et VST3 testé dans le dépôt de développement.
-
-- **COPY PAD / PASTE PAD** copie un pad complet d’un bloc A–H à un autre, avec les WAV et leurs couches, les plages de vélocité, les réglages du pad et ses inserts. Les pas du pattern de destination sont conservés.
-- Les deux formats sont publiés ensemble pour **Windows x64**, avec la version portable, le VST3 et le guide bilingue.
+- **MIDI CONTROL** ouvre le sélecteur au relâchement du clic et indique les ports réellement connectés ainsi que leur rôle.
+- **Maschine+ Virtual** peut être sélectionné avec le **LPD8 MK2** en parallèle. Si le port précédent a disparu, KICK recherche le port Virtual au démarrage.
+- Si Windows refuse un port, KICK affiche la cause et conserve la surface déjà connectée. Les assignations existantes sont conservées.
 
 ### English
 
-First official KICK Lab release in this repository. It builds on the Windows and VST3 code tested in the development repository.
-
-- **COPY PAD / PASTE PAD** transfers a complete pad between A–H blocks, including WAV layers, velocity ranges, pad settings and inserts. The destination pattern keeps its notes.
-- Both **Windows x64** formats ship together, with the portable application, VST3 and bilingual guide.
+- **MIDI CONTROL** opens the input picker on mouse release and shows the inputs that are connected, along with their roles.
+- **Maschine+ Virtual** can run alongside the **LPD8 MK2**. If the last used port is unavailable, KICK looks for the Virtual port at startup.
+- If Windows rejects an input, KICK shows the reason and keeps the existing surface connection and mappings.
 <!-- release-summary:end -->
 
 ## Français
