@@ -69,6 +69,7 @@ jobs:
           foreach ($folder in @($portable, $vst3)) {
             Copy-Item LICENSE, "$source/NOTICES.txt", docs/KICK-Guide-FR-EN.pdf "$folder/"
             Copy-Item "$source/source/vendor/tinyxml2/LICENSE.txt" "$folder/TinyXML-2-LICENSE.txt"
+            Copy-Item "$source/source/vendor/AudIO/airwindows/LICENSE" "$folder/Airwindows-LICENSE.txt"
           }
           Compress-Archive -LiteralPath $portable -DestinationPath 'dist/KICK-Windows-x64.zip'
           Compress-Archive -LiteralPath $vst3 -DestinationPath 'dist/KICK-VST3-Windows-x64.zip'

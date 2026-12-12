@@ -311,7 +311,7 @@ IPlugView* KickVst::createView(FIDString name){
 }
 } // namespace
 
-BEGIN_FACTORY_DEF("ANKS Labs","https://github.com/olivershadd-star/Berhinger-Kick","")
+BEGIN_FACTORY_DEF("ANKS Labs","https://github.com/olivershadd-star/KICK","")
 DEF_CLASS2(INLINE_UID_FROM_FUID(kickLabId),Steinberg::PClassInfo::kManyInstances,
     kVstAudioEffectClass,"KICK Lab",0,Steinberg::Vst::PlugType::kInstrumentDrum,
     KICKLAB_PLUGIN_VERSION,kVstVersionString,KickVst::create)

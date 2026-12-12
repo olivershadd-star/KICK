@@ -1,35 +1,56 @@
-KICK Lab 0.4.1 — prototype indépendant.
+KICK Lab · ANKS Labs
+Notices de distribution / Distribution notices
 
-AudIO : Copyright (c) MUSIC Tribe, AGPL-3.0-or-later.
+Code source correspondant / Corresponding source code
+https://github.com/olivershadd-star/KICK
+KICK Lab, le port Windows et AudIO sont distribués sous AGPL-3.0-or-later.
+KICK Lab, the Windows port and AudIO are distributed under AGPL-3.0-or-later.
+Licence / License: LICENSE
+
+AudIO · Copyright MUSIC Tribe
+Sources Behringer KICK et AudIO / Behringer KICK and AudIO sources
 https://github.com/MusicTribeOpenSource/0700-AAM
-Le sous-ensemble nécessaire de la bibliothèque est inclus dans source/vendor/AudIO.
-Le texte de l'AGPL se trouve dans LICENSE et dans source/vendor/AudIO/LICENSE.
 
-AudioFile : Copyright (c) 2017 Adam Stark, licence MIT conservée intégralement
-au début de source/vendor/AudIO/3rdparty/AudioFile.h.
-TinySoundFont : licence MIT conservée dans ses en-têtes ; code présent dans le
-sous-ensemble Objects mais désactivé dans cette version.
+Airwindows · Copyright Chris Johnson
+Licence MIT / MIT License: Airwindows-LICENSE.txt
 
-TinyXML-2 11.0.0 : Copyright (c) Lee Thomason, licence zlib.
-Sources dans source/vendor/tinyxml2 et licence distribuée dans TinyXML-2-LICENSE.txt.
+TinyXML-2 · Copyright Lee Thomason
+Licence zlib / zlib License: TinyXML-2-LICENSE.txt
 
-Interface Windows, adaptation audio, tests et outils de ce prototype :
-AGPL-3.0-or-later, même licence que le code Music Tribe utilisé.
-Le kit de démonstration a été synthétisé pour ce prototype avec le script fourni.
-Les fichiers WAV de démonstration sont fournis sous CC0-1.0 :
+Steinberg VST 3 SDK · Copyright Steinberg Media Technologies GmbH
+Licence MIT dans le bundle VST3 / MIT License in the VST3 bundle
+Contents/Resources/VST3-SDK-LICENSE.txt
+
+Les WAV du kit de démonstration sont sous CC0-1.0.
+The WAV files in the demo kit are available under CC0-1.0.
 https://creativecommons.org/publicdomain/zero/1.0/
 
-Binaire Windows compilé avec MinGW-w64 GCC 12.2. Les bibliothèques d'exécution
-GCC/libstdc++ sont liées statiquement sous leurs licences et l'exception GCC
-Runtime Library Exception. Les notices de la chaîne de compilation figurent
-dans source/toolchain-notices/. Aucun JUCE ni Wine n'est distribué dans le binaire.
+Les builds officiels Windows x64 sont compilés avec Visual Studio.
+Official Windows x64 builds are compiled with Visual Studio.
 
-Behringer, Music Tribe et KICK sont des marques de leurs propriétaires.
-Ce prototype est indépendant et n'est ni approuvé ni commercialisé par Music Tribe.
+KICK Lab est un portage indépendant. Behringer, Music Tribe, Maschine+,
+Akai et VST sont des marques de leurs propriétaires respectifs.
+KICK Lab is an independent port. Behringer, Music Tribe, Maschine+,
+Akai and VST are trademarks of their respective owners.
 
-Effets Airwindows : Copyright Chris Johnson / Airwindows,
-licence MIT. Sources reprises de 0700-AAM, conservées dans
-source/vendor/AudIO/airwindows/src. Licence intégrale :
-source/vendor/AudIO/airwindows/LICENSE. Les adaptations de liaison à AudIO
-sont conservées ; deux corrections de déclarations portables figurent dans
-DESKTOP-CHANGES.patch.
+AudioFile · Adam Stark
+MIT License
+
+Copyright (c) 2017 Adam Stark
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
