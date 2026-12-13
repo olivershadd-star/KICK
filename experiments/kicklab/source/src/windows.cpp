@@ -1371,22 +1371,36 @@ public:
         const auto expect=[&](bool result,const char* context){
             if(!result){smokeTrace<<"LPD8: "<<context<<std::endl;smokeFailed=true;}
         };
+        for(int index=0;index<8;++index){
+            const auto pad=fixture.brandPushBox(index);
+            const auto knob=fixture.brandMacroBox(index);
+            const auto mapping=fixture.lpdMidiBindingBox(0,index);
+            const bool right=index%2!=0;
+            expect((pad.x>fixture.brandPushBox(0).x)==right&&
+                   (knob.x>fixture.brandMacroBox(0).x)==right&&
+                   (mapping.x>fixture.lpdMidiBindingBox(0,0).x)==right&&
+                   pad.y==fixture.brandPushBox(index-index%2).y&&
+                   knob.y==fixture.brandMacroBox(index-index%2).y&&
+                   (index<2||(pad.y>fixture.brandPushBox(index-2).y&&knob.y>fixture.brandMacroBox(index-2).y))&&
+                   mapping.y==fixture.surfaceMidiBindingBox(0,index/2).y,
+                   "pads and knobs appear in consecutive pairs");
+        }
         click(akai);
         expect(fixture.surface.displays[0].module==lab::DisplayModule::LpdMidiControl&&fixture.lpdPage==0,"open controller tab");
-        click(fixture.lpdMidiBindingBox(0,0,2));
+        click(fixture.lpdMidiBindingBox(0,2));
         fixture.midiData(0x90u|(51u<<8)|(90u<<16),0);
         expect(fixture.lpdLearnPad==2&&fixture.lpdMessageCount==0,"ignore Maschine notes during LPD8 learn");
         fixture.midiData(0x90u|(51u<<8)|(90u<<16),1);
         expect(fixture.lpdLearnPad<0&&fixture.lpdPads[2].matches(0,51)&&fixture.lpdMessageCount==1,"learn LPD8 note");
 
         click(next);
-        click(fixture.lpdMidiBindingBox(0,1,1));
+        click(fixture.lpdMidiBindingBox(0,1));
         fixture.midiData(0xb0u|(47u<<8)|(127u<<16),1);
         expect(fixture.lpdPage==1&&fixture.lpdPages[1].number==47&&
            fixture.surface.displays[0].module==lab::DisplayModule::LpdMidiControl,"learn LPD8 page without closing the editor");
 
         click(next);
-        click(fixture.lpdMidiBindingBox(0,2,0));
+        click(fixture.lpdMidiBindingBox(0,0));
         fixture.midiData(0xb0u|(19u<<8)|(64u<<16),0);
         expect(fixture.lpdLearnKnob==0&&fixture.lpdKnobs[0].cc!=19,"ignore Maschine CC during LPD8 learn");
         fixture.midiData(0xb0u|(19u<<8)|(60u<<16),1);

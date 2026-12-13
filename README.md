@@ -13,21 +13,17 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.5
+## Version 1.1.6
 
 ### Français
 
-- **MIDI CONTROL** propose des onglets **Maschine+** et **LPD8**. Les trois pages LPD8 regroupent les pads Note, les pads CC et les potentiomètres M1–M8. Un clic sur une ligne lance l’apprentissage. Le clic droit permet d’effacer une assignation ou de choisir le comportement d’un pad CC.
-- Chaque onglet affiche les messages reçus de son contrôleur. Deux appareils peuvent émettre le même CC sur le même canal. Les profils Maschine+ et LPD8 restent distincts et les affectations de la 1.1.4 restent lisibles.
-- Les potentiomètres LPD8 pilotent **Mix 1–8** au démarrage. La page des potards indique la valeur à rejoindre pendant le rattrapage.
-- La sauvegarde des profils renouvelle la copie de secours après chaque apprentissage. KICK peut relire un profil LPD8 complet que la version précédente a laissé dans un fichier temporaire plus récent.
+- Dans la colonne LPD8 et dans **MIDI CONTROL → LPD8**, les pads se lisent par rangées **A–B**, **C–D**, **E–F**, **G–H**. Les potards suivent le même ordre de **M1–M2** à **M7–M8**, de gauche à droite.
+- Les affectations MIDI existantes suivent leur pad ou leur potard à son nouvel emplacement.
 
 ### English
 
-- **MIDI CONTROL** has **Maschine+** and **LPD8** tabs. The three LPD8 pages cover Note pads, CC pads and M1–M8. Click a row to learn its input. Right-click to clear a binding or choose how a CC pad behaves.
-- Each tab monitors its own controller, so the two devices can use the same CC and channel. Their profiles remain separate and existing 1.1.4 bindings still load.
-- LPD8 knobs start on **Mix 1–8**. The knobs page displays the target value while a knob waits for pickup.
-- Saving bindings now replaces the previous backup reliably. KICK can also reload a complete LPD8 profile left in a newer temporary file by the previous version.
+- In the LPD8 column and **MIDI CONTROL → LPD8**, pads read left to right in pairs **A–B**, **C–D**, **E–F**, **G–H**. The knobs follow the same order from **M1–M2** to **M7–M8**.
+- Existing MIDI mappings follow each pad or knob to its new position.
 <!-- release-summary:end -->
 
 ## Français

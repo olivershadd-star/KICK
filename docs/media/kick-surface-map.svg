@@ -175,43 +175,43 @@
 <rect x="1232" y="207" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
 <text x="1263" y="225" font-size="15" fill="#e7f2fd" text-anchor="middle">A</text>
 <rect x="1302" y="207" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
-<text x="1333" y="225" font-size="15" fill="#e7f2fd" text-anchor="middle">E</text>
+<text x="1333" y="225" font-size="15" fill="#e7f2fd" text-anchor="middle">B</text>
 <rect x="1232" y="241" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
-<text x="1263" y="259" font-size="15" fill="#e7f2fd" text-anchor="middle">B</text>
+<text x="1263" y="259" font-size="15" fill="#e7f2fd" text-anchor="middle">C</text>
 <rect x="1302" y="241" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
-<text x="1333" y="259" font-size="15" fill="#e7f2fd" text-anchor="middle">F</text>
+<text x="1333" y="259" font-size="15" fill="#e7f2fd" text-anchor="middle">D</text>
 <rect x="1232" y="275" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
-<text x="1263" y="293" font-size="15" fill="#e7f2fd" text-anchor="middle">C</text>
+<text x="1263" y="293" font-size="15" fill="#e7f2fd" text-anchor="middle">E</text>
 <rect x="1302" y="275" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
-<text x="1333" y="293" font-size="15" fill="#e7f2fd" text-anchor="middle">G</text>
+<text x="1333" y="293" font-size="15" fill="#e7f2fd" text-anchor="middle">F</text>
 <rect x="1232" y="309" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
-<text x="1263" y="327" font-size="15" fill="#e7f2fd" text-anchor="middle">D</text>
+<text x="1263" y="327" font-size="15" fill="#e7f2fd" text-anchor="middle">G</text>
 <rect x="1302" y="309" width="62" height="27" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
 <text x="1333" y="327" font-size="15" fill="#e7f2fd" text-anchor="middle">H</text>
 <circle cx="1263" cy="365" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
 <path d="M1263 365 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
-<text x="1263" y="394" font-size="15" fill="#e7f2fd" text-anchor="middle">M5</text>
+<text x="1263" y="394" font-size="15" fill="#e7f2fd" text-anchor="middle">M1</text>
 <circle cx="1333" cy="365" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
 <path d="M1333 365 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
-<text x="1333" y="394" font-size="15" fill="#e7f2fd" text-anchor="middle">M1</text>
+<text x="1333" y="394" font-size="15" fill="#e7f2fd" text-anchor="middle">M2</text>
 <circle cx="1263" cy="422" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
 <path d="M1263 422 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
-<text x="1263" y="451" font-size="15" fill="#e7f2fd" text-anchor="middle">M6</text>
+<text x="1263" y="451" font-size="15" fill="#e7f2fd" text-anchor="middle">M3</text>
 <circle cx="1333" cy="422" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
 <path d="M1333 422 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
-<text x="1333" y="451" font-size="15" fill="#e7f2fd" text-anchor="middle">M2</text>
+<text x="1333" y="451" font-size="15" fill="#e7f2fd" text-anchor="middle">M4</text>
 <circle cx="1263" cy="479" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
 <path d="M1263 479 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
-<text x="1263" y="508" font-size="15" fill="#e7f2fd" text-anchor="middle">M7</text>
+<text x="1263" y="508" font-size="15" fill="#e7f2fd" text-anchor="middle">M5</text>
 <circle cx="1333" cy="479" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
 <path d="M1333 479 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
-<text x="1333" y="508" font-size="15" fill="#e7f2fd" text-anchor="middle">M3</text>
+<text x="1333" y="508" font-size="15" fill="#e7f2fd" text-anchor="middle">M6</text>
 <circle cx="1263" cy="536" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
 <path d="M1263 536 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
-<text x="1263" y="565" font-size="15" fill="#e7f2fd" text-anchor="middle">M8</text>
+<text x="1263" y="565" font-size="15" fill="#e7f2fd" text-anchor="middle">M7</text>
 <circle cx="1333" cy="536" r="12" fill="#265769" stroke="#78b8cf" stroke-width="1.7"/>
 <path d="M1333 536 l-5 -7" stroke="#e4f4ff" stroke-width="1.8"/>
-<text x="1333" y="565" font-size="15" fill="#e7f2fd" text-anchor="middle">M4</text>
+<text x="1333" y="565" font-size="15" fill="#e7f2fd" text-anchor="middle">M8</text>
 <rect x="1232" y="596" width="134" height="48" rx="6" fill="#1a354e" stroke="#385470" stroke-width="1.5"/>
 <text x="1299.0" y="625.0" font-size="15" fill="#e7f2fd" font-weight="500" text-anchor="middle">MASTER</text>
 <text x="40" y="748" font-size="24" fill="#caddf0" font-weight="730" text-anchor="start">Entrées MIDI dans la version portable  /  Portable MIDI inputs</text>

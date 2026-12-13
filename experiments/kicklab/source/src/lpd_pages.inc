@@ -156,11 +156,10 @@ std::wstring activeLpdPortName()const{
     return port==midiPorts.end()?std::wstring{}:port->name;
 }
 
-Box lpdMidiBindingBox(int display,int page,int index)const{
-    auto box=surfaceMidiBindingBox(display,index%4);
+Box lpdMidiBindingBox(int display,int index)const{
+    auto box=surfaceMidiBindingBox(display,index/2);
     box.w=(box.w-10)/2;
-    const int column=page==2?1-index/4:index/4;
-    box.x+=column*(box.w+10);
+    box.x+=(index%2)*(box.w+10);
     return box;
 }
 
@@ -195,7 +194,7 @@ void lpdMidiBindingMenu(int page,int index){
 
 void clickLpdMidiBinding(int display,int page,int x,int y,bool right){
     for(int index=0;index<8;++index){
-        if(!lpdMidiBindingBox(display,page,index).contains(x,y))continue;
+        if(!lpdMidiBindingBox(display,index).contains(x,y))continue;
         if(right)lpdMidiBindingMenu(page,index);
         else if(page==0)startLpdNoteLearn(index);
         else if(page==1)startLpdPageLearn(index,lpdPages[index].number>=0&&
@@ -217,7 +216,7 @@ void paintLpdMidiBindings(HDC dc,int display,int page,const lab::Snapshot& snaps
     }
     text(dc,{box.x+14,box.y+114,box.w-28,22},hint,10,learning>=0?RGB(241,184,88):ink,FW_SEMIBOLD);
     for(int index=0;index<8;++index){
-        const auto row=lpdMidiBindingBox(display,page,index);
+        const auto row=lpdMidiBindingBox(display,index);
         const bool armed=learning==index;
         round(dc,row,armed?RGB(64,49,25):RGB(18,31,35),armed?RGB(241,184,88):line);
         std::wstring label=page==2?L"M"+number(index+1):L"Pad "+std::wstring(1,wchar_t(L'A'+index));

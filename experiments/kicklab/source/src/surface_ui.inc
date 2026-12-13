@@ -283,12 +283,10 @@ Box brandPanelBox()const{return {1412,8,176,884};}
 Box brandHomeBox()const{return {1418,16,164,108};}
 Box brandControlBox()const{return {1418,138,164,494};}
 Box brandPushBox(int pad)const{
-    return {1427+(pad/4)*76,154+(pad%4)*43,66,38};
+    return {1427+(pad%2)*76,154+(pad/2)*43,66,38};
 }
 Box brandMacroBox(int macro)const{
-    // The LPD8 beside the Maschine+ has K5–K8 on the left and K1–K4 on the right.
-    const int column=macro<4?1:0;
-    return {1427+column*76,340+(macro%4)*67,66,58};
+    return {1427+(macro%2)*76,340+(macro/2)*67,66,58};
 }
 Box brandMasterBox()const{return {1418,650,164,234};}
 Box sequencerPanelBox()const{return {778,466,456,368};}
