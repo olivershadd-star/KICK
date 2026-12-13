@@ -26,13 +26,41 @@ lab::QLinkTarget lpdPageTarget(const lab::Snapshot& snapshot,int page,int knob)c
             return {Parameter::Insert,selected,slot,parameter,effect};
         return {};
     }
-    return snapshot.performanceMacros[(page-4)*8+knob];
+    const auto& target=snapshot.performanceMacros[(page-4)*8+knob];
+    if(page!=4||target.parameter!=Parameter::None)return target;
+    const auto& legacy=legacyMacroTargets[knob];
+    return effectMacroTarget(snapshot,legacy.pad,legacy.slot,legacy.parameter);
+}
+
+lab::QLinkTarget effectMacroTarget(const lab::Snapshot& snapshot,int pad,int slot,int parameter)const{
+    if(pad<0||pad>=lab::Pads||slot<0||slot>=lab::InsertSlots||parameter<0)return {};
+    const auto effect=snapshot.edits[pad].inserts[slot].effect;
+    if(parameter>=lab::insertParameterCount(effect))return {};
+    return {lab::QLinkParameter::Insert,pad,slot,parameter,effect};
+}
+
+bool setLpdMacroTarget(const lab::Snapshot& snapshot,int knob,const lab::QLinkTarget& target){
+    if(lpdPage<4||lpdPage>5)return false;
+    if(!engine.setPerformanceMacroTarget((lpdPage-4)*8+knob,target,snapshot.program))return false;
+    selectedMacro=knob;
+    markProjectDirty();paintSnapshotDirty=true;
+    status=L"M"+number(knob+1)+L" · "+qLinkName(target);
+    if(lpdPage==4&&target.parameter==lab::QLinkParameter::None&&legacyMacroTargets[knob].pad>=0){
+        legacyMacroTargets[knob]={};
+        if(!saveLpdProfile())status+=L" · profil LPD8 non enregistré";
+    }
+    return true;
 }
 
 double lpdPageValue(const lab::Snapshot& snapshot,int page,int knob)const{
     if(page<6)return lab::qLinkValue(snapshot,lpdPageTarget(snapshot,page,knob));
     const int control=lpdMasterControl(page,knob);
     return control<0?-1.:snapshot.masterFx.values[control];
+}
+
+double lpdKnobValue(const lab::Snapshot& snapshot,int knob)const{
+    const double value=lpdPageValue(snapshot,lpdPage,knob);
+    return value>=0?value:lpdKnobPositions[knob];
 }
 
 std::wstring lpdValueText(int knob,double value)const{
@@ -52,8 +80,7 @@ std::wstring lpdValueText(int knob,double value)const{
 }
 
 void selectLpdPage(int page){
-    if(lpdPage==page)return;
-    lpdPage=page;lpdPickupContext=lpdWaitingKnob=-1;lpdPickup={};
+    lpdPage=page;
 }
 
 void openLpdPage(int page){
@@ -65,6 +92,9 @@ void openLpdPage(int page){
 
 void setLpdPageControl(const lab::Snapshot& snapshot,int knob,double value){
     value=std::clamp(value,0.,1.);
+    selectedMacro=knob;
+    lpdKnobPositions[knob]=value;
+    paintSnapshotDirty=true;
     using Parameter=lab::QLinkParameter;
     if(lpdPage<2){
         const int track=lpdPage*8+knob;
@@ -74,49 +104,31 @@ void setLpdPageControl(const lab::Snapshot& snapshot,int knob,double value){
                 snapshot.viewBar*lab::Steps+std::clamp(eventStep,0,lab::Steps-1);
             engine.setTrackAutomationPoint(track,step,lab::TrackAutomationParameter::Level,value);
         }
-    }else if(lpdPage<4){
-        const auto target=lpdPageTarget(snapshot,lpdPage,knob);
-        if(target.parameter!=Parameter::Insert)return;
-        engine.setInsertParameter(target.pad,target.slot,target.control,value);
-        writeEffectAutomationPoint(target.pad,target.slot,target.control,value);
     }else if(lpdPage<6){
         const int index=(lpdPage-4)*8+knob;
-        if(!engine.setPerformanceMacro(index,value,false,automationWrite?std::clamp(eventStep,0,lab::Steps-1):-1))return;
+        if(lpdPage>=4&&snapshot.performanceMacros[index].parameter!=Parameter::None){
+            if(!engine.setPerformanceMacro(index,value,false,automationWrite?std::clamp(eventStep,0,lab::Steps-1):-1))return;
+        }else{
+            const auto target=lpdPageTarget(snapshot,lpdPage,knob);
+            if(target.parameter!=Parameter::Insert)return;
+            engine.setInsertParameter(target.pad,target.slot,target.control,value);
+            writeEffectAutomationPoint(target.pad,target.slot,target.control,value);
+        }
     }else{
         const int control=lpdMasterControl(lpdPage,knob);
         if(control<0)return;
         engine.setMasterControl(lab::MasterControl(control),value);
     }
-    markProjectDirty();paintSnapshotDirty=true;
+    markProjectDirty();
 }
 
 void moveLpdPageControl(int knob,double change){
     const auto snapshot=engine.snapshot();
-    const double value=lpdPageValue(snapshot,lpdPage,knob);
-    if(value>=0){
-        lpdPickup[knob]={};
-        setLpdPageControl(snapshot,knob,value+change);
-    }
+    setLpdPageControl(snapshot,knob,lpdKnobValue(snapshot,knob)+change);
 }
 
 void receiveLpdKnob(int knob,int data){
-    if(lpdPage<0){setMacroValue(knob,data/127.);return;}
-    const auto snapshot=engine.snapshot();
-    int context=0;
-    if(lpdPage<2)context=snapshot.sequence;
-    else if(lpdPage<4){
-        const auto& inserts=snapshot.edits[selected].inserts;
-        const int first=(lpdPage-2)*2;
-        context=(((snapshot.program*lab::Pads+selected)*256+int(inserts[first].effect))*256+int(inserts[first+1].effect));
-    }else if(lpdPage<6)context=snapshot.sequence*lab::Programs+snapshot.program;
-    if(lpdPickupContext!=context){lpdPickupContext=context;lpdWaitingKnob=-1;lpdPickup={};}
-    const double current=lpdPageValue(snapshot,lpdPage,knob);
-    lpdWaitingKnob=-1;
-    if(current>=0){
-        if(lpdPickup[knob].accept(data,current))
-            setLpdPageControl(snapshot,knob,lpdPage<2?std::round(data*100./127.)/100.:data/127.);
-        else lpdWaitingKnob=knob;
-    }
+    setLpdPageControl(engine.snapshot(),knob,lpdPage<2?std::round(data*100./127.)/100.:data/127.);
 }
 
 void clearMidiLearn(){
@@ -180,7 +192,7 @@ void lpdMidiBindingMenu(int page,int index){
     if(choice==1){
         if(page==0)lpdPads[index]={};
         else if(page==1)lpdPages[index]={};
-        else {lpdKnobs[index]={};lpdPickup[index]={};lpdWaitingKnob=-1;}
+        else lpdKnobs[index]={};
     }else if(lpdPages[index].number<0){
         startLpdPageLearn(index,choice==3);
         return;
@@ -204,16 +216,13 @@ void clickLpdMidiBinding(int display,int page,int x,int y,bool right){
     }
 }
 
-void paintLpdMidiBindings(HDC dc,int display,int page,const lab::Snapshot& snapshot){
+void paintLpdMidiBindings(HDC dc,int display,int page,const lab::Snapshot&){
     const auto box=surfaceDisplayBox(display);
     const int learning=page==0?lpdLearnPad:page==1?lpdLearnPage:lpdLearnKnob;
     constexpr std::array<const wchar_t*,3> descriptions{L"NOTE · Sélection des blocs",L"CC · Sélection des pages",L"CC · Potards M1–M8"};
     std::wstring hint=descriptions[page];
     if(learning>=0)hint=status;
-    else if(page==2&&lpdWaitingKnob>=0&&lpdPage>=0){
-        const double current=lpdPageValue(snapshot,lpdPage,lpdWaitingKnob);
-        if(current>=0.)hint=L"M"+number(lpdWaitingKnob+1)+L" · Rattrapage vers "+lpdValueText(lpdWaitingKnob,current);
-    }
+    else if(page==2)hint=L"CC · M1–M8 · Cibles dans MACROS ou par clic droit sur un potard";
     text(dc,{box.x+14,box.y+114,box.w-28,22},hint,10,learning>=0?RGB(241,184,88):ink,FW_SEMIBOLD);
     for(int index=0;index<8;++index){
         const auto row=lpdMidiBindingBox(display,index);
@@ -261,5 +270,7 @@ void paintLpdPage(HDC dc,int display,const lab::Snapshot& snapshot){
             const float reduction=display?snapshot.masterLimiterReductionDb:snapshot.compressorReductionDb;
             text(dc,{box.x+169,box.y+258,210,26},L"Réduction "+decimal(reduction,1)+L" dB",11,accent);
         }
+    }else if(lpdPage>=4){
+        text(dc,{box.x+14,box.y+258,box.w-28,24},L"Clic droit sur M1–M8 ou une ligne pour choisir sa cible.",10,muted);
     }
 }

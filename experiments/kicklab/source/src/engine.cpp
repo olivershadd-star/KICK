@@ -908,7 +908,7 @@ struct Engine::Impl {
     }
     // Caller holds mutex. Held peaks belong to the previous pad gain/FX.
     void clearPadMeters(int pad){
-        state.trackPeaks[pad]=0;
+        state.trackPeaks[pad]=state.trackMeters[pad]=0;
         trackMeterHold[pad]=0;
         state.mixPeak=state.preLimiterPeak=state.peak=state.limiterReductionDb=0;
         mixMeterHold=preMeterHold=outMeterHold=0;
@@ -1817,7 +1817,7 @@ void Engine::setReturnBypass(int bus,int slot,bool bypass){
     impl->returns[bus].effects->setEffectBypass(slot,bypass);
     if(!send.active())impl->returns[bus].tail=0;
 }
-void Engine::setTrackLevel(int track,double level){if(track<0||track>=Pads||!std::isfinite(level))return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.sequences[impl->state.sequence].tracks[track].level=std::clamp(level,0.,1.);impl->state.trackPeaks[track]=0;impl->trackMeterHold[track]=0;impl->state.mixPeak=impl->state.preLimiterPeak=impl->state.peak=impl->state.limiterReductionDb=0;impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;}
+void Engine::setTrackLevel(int track,double level){if(track<0||track>=Pads||!std::isfinite(level))return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.sequences[impl->state.sequence].tracks[track].level=std::clamp(level,0.,1.);impl->state.trackPeaks[track]=impl->state.trackMeters[track]=0;impl->trackMeterHold[track]=0;impl->state.mixPeak=impl->state.preLimiterPeak=impl->state.peak=impl->state.limiterReductionDb=0;impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;}
 void Engine::setTrackPan(int track,double pan){if(track<0||track>=Pads||!std::isfinite(pan))return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.sequences[impl->state.sequence].tracks[track].pan=std::clamp(pan,-1.,1.);}
 void Engine::setTrackMute(int track,bool mute){if(track<0||track>=Pads)return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.sequences[impl->state.sequence].tracks[track].mute=mute;}
 void Engine::setTrackSolo(int track,bool solo){if(track<0||track>=Pads)return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.sequences[impl->state.sequence].tracks[track].solo=solo;}
@@ -2085,7 +2085,7 @@ void Engine::setRecordArmed(bool armed){
     impl->metronome.recordArmed=armed;
     if(!armed&&impl->metronome.countFrames>0)impl->metronome.reset();
 }
-void Engine::stop(){std::scoped_lock lock(impl->mutex,impl->audioMutex);auto& s=impl->state;impl->metronome.reset();impl->finishMelodyRecording(true);impl->stopMidiVoices();impl->discardOutgoingAudio();impl->recordingSequence=-1;impl->cancelPreparedProgram();s.playing=false;s.songPlaying=false;s.noteRepeat=false;s.arpeggiator=false;s.songPosition=-1;s.songRepeat=0;s.queuedSequence=-1;s.queuedGroup=-1;s.step=-1;s.playBar=0;s.mixPeak=s.peak=s.preLimiterPeak=s.limiterReductionDb=0;s.trackPeaks={};impl->trackMeterHold={};impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;impl->limiterGain=1;impl->untilStep=impl->untilRepeat=0;impl->nextStep=s.sequences[s.sequence].firstPlaybackBar()*Steps;impl->timedCount=0;impl->earlyStep=-1;impl->repeatPad=-1;impl->resetArpeggio();impl->ratchetRemaining.fill(0);impl->gateRemaining.fill(0);for(int p=0;p<Pads;++p){impl->players[p]->stop();impl->resetRoutedVoice(p);impl->pendingPitch[p].store(1000);}impl->previewPlayer->stop();}
+void Engine::stop(){std::scoped_lock lock(impl->mutex,impl->audioMutex);auto& s=impl->state;impl->metronome.reset();impl->finishMelodyRecording(true);impl->stopMidiVoices();impl->discardOutgoingAudio();impl->recordingSequence=-1;impl->cancelPreparedProgram();s.playing=false;s.songPlaying=false;s.noteRepeat=false;s.arpeggiator=false;s.songPosition=-1;s.songRepeat=0;s.queuedSequence=-1;s.queuedGroup=-1;s.step=-1;s.playBar=0;s.mixPeak=s.peak=s.preLimiterPeak=s.limiterReductionDb=0;s.trackPeaks={};s.trackMeters={};impl->trackMeterHold={};impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;impl->limiterGain=1;impl->untilStep=impl->untilRepeat=0;impl->nextStep=s.sequences[s.sequence].firstPlaybackBar()*Steps;impl->timedCount=0;impl->earlyStep=-1;impl->repeatPad=-1;impl->resetArpeggio();impl->ratchetRemaining.fill(0);impl->gateRemaining.fill(0);for(int p=0;p<Pads;++p){impl->players[p]->stop();impl->resetRoutedVoice(p);impl->pendingPitch[p].store(1000);}impl->previewPlayer->stop();}
 void Engine::setTempo(double t){if(!std::isfinite(t))return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.tempo=std::clamp(t,40.,240.);}
 void Engine::setVolume(double v){if(!std::isfinite(v))return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.volume=std::clamp(v,0.,1.);impl->state.preLimiterPeak=impl->state.peak=impl->state.limiterReductionDb=0;impl->preMeterHold=impl->outMeterHold=0;}
 void Engine::setMasterControl(MasterControl control,double normalized){
@@ -2100,7 +2100,7 @@ void Engine::setMasterStage(MasterStage stage,bool enabled){
     std::lock_guard<std::mutex> lock(impl->mutex);
     impl->state.masterFx.enabled[index]=enabled;
 }
-void Engine::resetMeters(){std::lock_guard<std::mutex> lock(impl->mutex);impl->state.trackPeaks={};impl->state.mixPeak=impl->state.preLimiterPeak=impl->state.peak=impl->state.limiterReductionDb=0;impl->trackMeterHold={};impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;}
+void Engine::resetMeters(){std::lock_guard<std::mutex> lock(impl->mutex);impl->state.trackPeaks={};impl->state.trackMeters={};impl->state.mixPeak=impl->state.preLimiterPeak=impl->state.peak=impl->state.limiterReductionDb=0;impl->trackMeterHold={};impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;}
 void Engine::setNoteRepeat(bool enabled,bool arpeggiator){
     std::scoped_lock lock(impl->mutex,impl->audioMutex);
     const bool nextArp=enabled&&arpeggiator;
@@ -2136,7 +2136,7 @@ void Engine::snapshotInto(Snapshot& result){
     // velocity/cycle trigger. Keep state and layer metadata under one coherent
     // lock scope so the UI never observes half of two different Programs.
     {std::scoped_lock lock(impl->mutex,impl->metadataMutex);const auto& state=impl->state;result.active=state.active;result.edits=state.edits;result.progress=state.progress;result.sequences=state.sequences;result.programs=state.programs;result.returns=state.returns;result.metronome=state.metronome;result.countInBeats=impl->metronome.beatsRemaining();result.song=state.song;
-     result.tempo=state.tempo;result.hostTempo=state.hostTempo;result.volume=state.volume;result.playing=state.playing;result.songPlaying=state.songPlaying;result.noteRepeat=state.noteRepeat;result.arpeggiator=state.arpeggiator;result.repeatDivision=state.repeatDivision;result.step=state.step;result.playBar=state.playBar;result.viewBar=state.viewBar;result.sequence=state.sequence;result.queuedSequence=state.queuedSequence;result.group=state.group;result.queuedGroup=state.queuedGroup;result.program=state.program;result.queuedProgram=state.queuedProgram;result.selectedTrack=state.selectedTrack;result.songLength=state.songLength;result.songPosition=state.songPosition;result.songRepeat=state.songRepeat;result.mixPeak=state.mixPeak;result.peak=state.peak;result.preLimiterPeak=state.preLimiterPeak;result.limiterReductionDb=state.limiterReductionDb;result.trackPeaks=state.trackPeaks;
+     result.tempo=state.tempo;result.hostTempo=state.hostTempo;result.volume=state.volume;result.playing=state.playing;result.songPlaying=state.songPlaying;result.noteRepeat=state.noteRepeat;result.arpeggiator=state.arpeggiator;result.repeatDivision=state.repeatDivision;result.step=state.step;result.playBar=state.playBar;result.viewBar=state.viewBar;result.sequence=state.sequence;result.queuedSequence=state.queuedSequence;result.group=state.group;result.queuedGroup=state.queuedGroup;result.program=state.program;result.queuedProgram=state.queuedProgram;result.selectedTrack=state.selectedTrack;result.songLength=state.songLength;result.songPosition=state.songPosition;result.songRepeat=state.songRepeat;result.mixPeak=state.mixPeak;result.peak=state.peak;result.preLimiterPeak=state.preLimiterPeak;result.limiterReductionDb=state.limiterReductionDb;result.trackPeaks=state.trackPeaks;result.trackMeters=state.trackMeters;
      result.masterFx=state.masterFx;result.performanceMacros=state.performanceMacros;
      result.performanceScenes=state.performanceScenes;result.sceneBlend=state.sceneBlend;
      result.compressorReductionDb=state.compressorReductionDb;result.masterLimiterReductionDb=state.masterLimiterReductionDb;
@@ -2150,7 +2150,7 @@ Snapshot Engine::snapshot(){Snapshot result;snapshotInto(result);return result;}
 bool Engine::refreshRuntimeSnapshot(Snapshot& result){
     std::lock_guard<std::mutex> lock(impl->mutex);const auto& state=impl->state;
     if(result.sequence!=state.sequence||result.group!=state.group||result.program!=state.program||result.viewBar!=state.viewBar)return false;
-    result.active=state.active;result.progress=state.progress;result.trackPeaks=state.trackPeaks;
+    result.active=state.active;result.progress=state.progress;result.trackPeaks=state.trackPeaks;result.trackMeters=state.trackMeters;
     result.compressorReductionDb=state.compressorReductionDb;result.masterLimiterReductionDb=state.masterLimiterReductionDb;
     const auto& program=state.programs[state.program];
     const bool clipQueue=state.playing&&program.type==ProgramType::Clip&&program.clipLaunchDivision;
@@ -2526,7 +2526,13 @@ void Engine::render(float* out){
     constexpr int meterHoldBlocks=47;constexpr float meterRelease=.95f;
     auto updateMeter=[&](float current,float& held,int& hold,int duration){if(current>=held){held=current;hold=duration;}else if(hold>0)--hold;else held=std::max(current,held*meterRelease);};
     updateMeter(mixPeak,s.mixPeak,impl->mixMeterHold,meterHoldBlocks);updateMeter(preLimiterPeak,s.preLimiterPeak,impl->preMeterHold,meterHoldBlocks);updateMeter(postLimiterPeak,s.peak,impl->outMeterHold,8);s.limiterReductionDb=minimumLimiterGain<1.f?float(-20.*std::log10(std::max(minimumLimiterGain,1e-6f))):0.f;
-    for(int p=0;p<Pads;++p){s.active[p]=impl->players[p]->isPlaying();s.progress[p]=impl->players[p]->progress();float current=std::max(impl->players[p]->outputPeak(),impl->routedPlayers[p]->outputPeak());updateMeter(current,s.trackPeaks[p],impl->trackMeterHold[p],8);}
+    for(int pad=0;pad<Pads;++pad){
+        s.active[pad]=impl->players[pad]->isPlaying();
+        s.progress[pad]=impl->players[pad]->progress();
+        const float peak=std::max(impl->players[pad]->outputPeak(),impl->routedPlayers[pad]->outputPeak());
+        s.trackMeters[pad]=std::max(peak,s.trackMeters[pad]*.86f);
+        updateMeter(peak,s.trackPeaks[pad],impl->trackMeterHold[pad],28);
+    }
 }
 namespace {
 bool readKeyZone(std::istream& input,KeyZone& zone){

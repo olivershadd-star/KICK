@@ -499,7 +499,7 @@ struct Snapshot {
     std::array<bool,Pads> queuedClips{};
     std::array<PadEdit,Pads> edits{};
     std::array<double,Pads> durations{}, progress{};
-    std::array<float,Pads> trackPeaks{};
+    std::array<float,Pads> trackPeaks{},trackMeters{};
     double tempo=120,volume=.65;
     double hostTempo=0; // Transient override, never written to a KICK Lab project.
     bool playing=false,songPlaying=false,noteRepeat=false,arpeggiator=false;

@@ -2047,6 +2047,12 @@ int main(int argc,char**argv){try{
     check(midiDisplayKnobDelta(wrappingKnob,126)==0&&midiDisplayKnobDelta(wrappingKnob,127)==1&&
           midiDisplayKnobDelta(wrappingKnob,0)==1&&midiDisplayKnobDelta(wrappingKnob,127)==-1,
           "the absolute display knob reversed direction at its wrap");
+    check(!midiDisplayUsesPosition(wrappingKnob),"a rolling knob still sent absolute positions");
+    MidiCcBinding boundedKnob{0,70,MidiCcMode::Auto};
+    for(int tick:{125,127,89,64,16,0}){
+        midiDisplayKnobDelta(boundedKnob,tick);
+        check(midiDisplayUsesPosition(boundedKnob),"bounded display knob lost its absolute position");
+    }
     check(midiToggleButtonPress(-1,0)&&midiToggleButtonPress(0,127)&&midiToggleButtonPress(127,0)&&!midiToggleButtonPress(0,0),"Maschine toggle button decoding failed");
     check(midiCommandUsesGate(MidiCommandTarget::Shift)&&midiCommandUsesGate(MidiCommandTarget::Select)&&!midiCommandUsesGate(MidiCommandTarget::Browser),"MIDI command gate classification failed");
     bool commandPressed=false;check(midiCommandTransition(MidiButtonMode::Toggle,-1,0,commandPressed)&&!commandPressed,"first zero-valued toggle press was lost");check(midiCommandTransition(MidiButtonMode::Toggle,0,127,commandPressed)&&commandPressed,"127-valued toggle press was lost");check(!midiCommandTransition(MidiButtonMode::Toggle,127,127,commandPressed),"unchanged toggle value retriggered");check(midiCommandTransition(MidiButtonMode::Gate,0,127,commandPressed)&&commandPressed&&midiCommandTransition(MidiButtonMode::Gate,127,0,commandPressed)&&!commandPressed,"gate press/release decoding failed");
@@ -2058,9 +2064,6 @@ int main(int argc,char**argv){try{
           inferMidiPadBank(padBanks,0,12)==-1,"overlapping Maschine pad pages lost a binding");
     learnMidiPad(padBanks,1,0,12);
     check(!padBanks[12].matches(0,12)&&padBanks[SurfacePads].matches(0,12),"relearning a pad changed another page");
-    MidiPickup pickup;
-    check(!pickup.accept(100,.3)&&!pickup.accept(70,.3)&&pickup.accept(37,.3)&&pickup.accept(35,.3),
-          "absolute pot jumped before reaching its new target");
     auto dir=std::filesystem::absolute(argc>1?argv[1]:"test-output");std::filesystem::create_directories(dir);
     testSampleImport(dir);
     testSwingAndVariation(dir);
@@ -2116,11 +2119,12 @@ int main(int argc,char**argv){try{
         metered.render(block);
         metered.setTrackLevel(0,.03);
         for(int i=0;i<12;++i)metered.render(block);
-        const auto peak=metered.snapshot().trackPeaks[0];
-        check(peak>.027f&&peak<.031f,"a three percent fader must report a small post-fader peak");
+        const auto level=metered.snapshot().trackMeters[0];
+        check(level>.027f&&level<.031f,"a three percent fader must show a small post-fader level");
         metered.setTrackLevel(0,0.);
         metered.render(block);
-        check(metered.snapshot().trackPeaks[0]==0.f,"the track meter remained lit at zero fader level");
+        const auto silent=metered.snapshot();
+        check(silent.trackMeters[0]==0.f&&silent.trackPeaks[0]==0.f,"the track meter remained lit at zero fader level");
     }
     // The MIX meter must also reveal a real overload caused by summing tracks;
     // that overload is not to be confused with either track's 100% control.

@@ -23,6 +23,7 @@ struct MidiCcBinding {
     MidiCcMode mode = MidiCcMode::Absolute;
     int lastValue = -1;
     MidiCcMode detectedMode = MidiCcMode::Auto;
+    bool wraps = false;
 };
 
 struct MidiPadBinding {
@@ -61,20 +62,6 @@ inline int inferMidiPadBank(const SurfacePadBindings& bindings, int channel, int
     }
     return matched;
 }
-
-struct MidiPickup {
-    int previous = -1;
-    bool caught = false;
-
-    bool accept(int incoming, double target) {
-        const int rounded = int(std::clamp(target, 0., 1.) * 127. + .5);
-        if (!caught)
-            caught = incoming == rounded || (previous >= 0 &&
-                std::min(previous, incoming) <= rounded && rounded <= std::max(previous, incoming));
-        previous = incoming;
-        return caught;
-    }
-};
 
 enum class MidiMessageKind { None, Note, ControlChange, PitchBend };
 enum class MidiButtonMode { Momentary=0, Toggle=1, Gate=2 };
@@ -177,8 +164,6 @@ inline int midiDisplayKnobDelta(MidiCcBinding& binding, int value) {
     binding.lastValue=value;
     if(binding.mode==MidiCcMode::Relative1||binding.mode==MidiCcMode::Relative65)
         return midiCcDelta(binding.mode,value);
-    if(previous<0)return 0;
-
     if(binding.mode==MidiCcMode::Auto){
         const auto signedTick=[](int cc){return cc==1||cc==127;};
         const auto centeredTick=[](int cc){return cc==63||cc==65;};
@@ -186,7 +171,7 @@ inline int midiDisplayKnobDelta(MidiCcBinding& binding, int value) {
         if(detected==MidiCcMode::Auto){
             if(signedTick(previous)&&signedTick(value))detected=MidiCcMode::Relative1;
             else if(centeredTick(previous)&&centeredTick(value))detected=MidiCcMode::Relative65;
-            else if(std::abs(value-previous)==1||
+            else if((previous>=0&&std::abs(value-previous)==1)||
                     (!signedTick(value)&&!centeredTick(value)))detected=MidiCcMode::Absolute;
         }
         // A continuous sweep can start near a relative code. Once it leaves
@@ -197,10 +182,16 @@ inline int midiDisplayKnobDelta(MidiCcBinding& binding, int value) {
             return midiCcDelta(detected,value);
     }
 
+    if(previous<0)return 0;
     int delta=midiAbsoluteDelta(previous,value);
-    if(previous>=124&&value<=3)delta=128+value-previous;
-    else if(previous<=3&&value>=124)delta=value-128-previous;
+    if(previous>=124&&value<=3){delta=128+value-previous;binding.wraps=true;}
+    else if(previous<=3&&value>=124){delta=value-128-previous;binding.wraps=true;}
     return (delta>0)-(delta<0);
+}
+
+inline bool midiDisplayUsesPosition(const MidiCcBinding& binding) {
+    return binding.mode==MidiCcMode::Absolute||
+        (!binding.wraps&&binding.mode==MidiCcMode::Auto&&binding.detectedMode==MidiCcMode::Absolute);
 }
 
 inline int maschineTemplateKnob(int cc) {

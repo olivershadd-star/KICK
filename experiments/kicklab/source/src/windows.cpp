@@ -169,10 +169,10 @@ public:
     int audioRegionSelected=0;
     int qLinkBank=0, selectedQLink=0;
     std::array<lab::MidiCcBinding,lab::SurfaceMidiQLinks> midiQlinks{};std::array<lab::MidiPadBinding,lab::SurfaceMidiPads> midiPads{};std::array<lab::MidiCommandBinding,lab::MidiCommandCount> midiCommands{};int midiLearnTarget=-1,midiLearnPad=-1,midiLearnCommand=-1;unsigned midiLastPacked=0;unsigned midiMessageCount=0;bool midiProfileLoaded=false;std::wstring preferredMidiDevice;
-    std::array<lab::MidiPadBinding,8> lpdPads{};std::array<lab::MidiCcBinding,8> lpdKnobs{};std::array<MacroTarget,8> macroTargets{};std::filesystem::path lpdProfile,lpdBackupProfile,lpdProfileSource;int lpdLearnPad=-1,lpdLearnKnob=-1,lastEffectPad=-1,lastEffectSlot=-1,lastEffectParameter=-1;
+    std::array<lab::MidiPadBinding,8> lpdPads{};std::array<lab::MidiCcBinding,8> lpdKnobs{};std::array<MacroTarget,8> legacyMacroTargets{};std::filesystem::path lpdProfile,lpdBackupProfile,lpdProfileSource;int lpdLearnPad=-1,lpdLearnKnob=-1,lastEffectPad=-1,lastEffectSlot=-1,lastEffectParameter=-1;
     std::array<lab::MidiCommandBinding,8> lpdPages{};
-    std::array<lab::MidiPickup,8> lpdPickup{};
-    int lpdPage=0,lpdLearnPage=-1,lpdPickupContext=-1,lpdWaitingKnob=-1;
+    std::array<double,8> lpdKnobPositions{};
+    int lpdPage=0,lpdLearnPage=-1;
     unsigned lpdLastPacked=0,lpdMessageCount=0;
     bool lpdLearnToggle=false;
     lab::MidiCommandBinding ribbonMidi;
@@ -428,7 +428,7 @@ public:
         target->deviceId=int(id);
         target->role=role;
         if(role==MidiRole::Surface){
-            for(auto& binding:midiQlinks)binding.lastValue=-1;
+            for(auto& binding:midiQlinks)binding={binding.channel,binding.cc,binding.mode};
             for(auto& binding:midiCommands)binding.lastValue=-1;
             if(remember){
                 preferredMidiDevice=name;
@@ -553,8 +553,8 @@ public:
         file<<std::setprecision(17)<<"KICKLPD8 2\n";
         for(int i=0;i<8;++i)file<<"P "<<i<<' '<<lpdPads[i].channel<<' '<<lpdPads[i].note<<'\n';
         for(int i=0;i<8;++i)
-            file<<"K "<<i<<' '<<lpdKnobs[i].channel<<' '<<lpdKnobs[i].cc<<' '<<macroTargets[i].pad
-                <<' '<<macroTargets[i].slot<<' '<<macroTargets[i].parameter<<' '<<macroTargets[i].value<<'\n';
+            file<<"K "<<i<<' '<<lpdKnobs[i].channel<<' '<<lpdKnobs[i].cc<<' '<<legacyMacroTargets[i].pad
+                <<' '<<legacyMacroTargets[i].slot<<' '<<legacyMacroTargets[i].parameter<<' '<<legacyMacroTargets[i].value<<'\n';
         for(int i=0;i<8;++i)
             file<<"C "<<i<<' '<<lpdPages[i].channel<<' '<<lpdPages[i].number<<' '<<int(lpdPages[i].buttonMode)<<'\n';
         file.close();
@@ -570,7 +570,7 @@ public:
         const auto contents=lab::midi_files::read(source);
         if(!lab::midi_files::hasSettings(contents))return false;
         std::istringstream file(contents);std::string signature;int version=0;if(!(file>>signature>>version)||signature!="KICKLPD8"||(version!=1&&version!=2))return false;
-        auto pads=lpdPads;auto knobs=lpdKnobs;auto targets=macroTargets;for(int expected=0;expected<8;++expected){char record=0;int index=-1,channel=-1,note=-1;if(!(file>>record>>index>>channel>>note)||record!='P'||index!=expected||channel< -1||channel>15||note< -1||note>127)return false;pads[index]={channel,note};}for(int expected=0;expected<8;++expected){char record=0;int index=-1,channel=-1,cc=-1,pad=-1,slot=-1,parameter=-1;double value=.5;if(!(file>>record>>index>>channel>>cc>>pad>>slot>>parameter>>value)||record!='K'||index!=expected||channel< -1||channel>15||cc< -1||cc>127||pad< -1||pad>=lab::Pads||slot< -1||slot>=lab::InsertSlots||parameter< -1||parameter>=lab::InsertParameters||!std::isfinite(value))return false;knobs[index].channel=channel;knobs[index].cc=cc;knobs[index].mode=lab::MidiCcMode::Absolute;targets[index]={pad,slot,parameter,std::clamp(value,0.,1.)};}
+        auto pads=lpdPads;auto knobs=lpdKnobs;auto targets=legacyMacroTargets;for(int expected=0;expected<8;++expected){char record=0;int index=-1,channel=-1,note=-1;if(!(file>>record>>index>>channel>>note)||record!='P'||index!=expected||channel< -1||channel>15||note< -1||note>127)return false;pads[index]={channel,note};}for(int expected=0;expected<8;++expected){char record=0;int index=-1,channel=-1,cc=-1,pad=-1,slot=-1,parameter=-1;double value=.5;if(!(file>>record>>index>>channel>>cc>>pad>>slot>>parameter>>value)||record!='K'||index!=expected||channel< -1||channel>15||cc< -1||cc>127||pad< -1||pad>=lab::Pads||slot< -1||slot>=lab::InsertSlots||parameter< -1||parameter>=lab::InsertParameters||!std::isfinite(value))return false;knobs[index].channel=channel;knobs[index].cc=cc;knobs[index].mode=lab::MidiCcMode::Absolute;targets[index]={pad,slot,parameter,std::clamp(value,0.,1.)};}
         decltype(lpdPages) pages{};
         if(version==2)for(int expected=0;expected<8;++expected){
             char record=0;int index=-1,channel=-1,cc=-1,mode=0;
@@ -578,7 +578,7 @@ public:
                channel< -1||channel>15||cc< -1||cc>127||mode<0||mode>1)return false;
             pages[index]={lab::MidiMessageKind::ControlChange,channel,cc,lab::MidiCcMode::Absolute,lab::MidiButtonMode(mode)};
         }
-        lpdPads=pads;lpdKnobs=knobs;macroTargets=targets;lpdPages=pages;lpdProfileSource=source;
+        lpdPads=pads;lpdKnobs=knobs;legacyMacroTargets=targets;lpdPages=pages;lpdProfileSource=source;
         return true;
     }
     bool loadLpdProfile(){
@@ -622,18 +622,6 @@ public:
             L"Les profils déjà chargés sont conservés. Aucune autre sauvegarde utilisable trouvée.":
             L"Aucun profil avec des assignations n’a été trouvé dans les sauvegardes, les dossiers KICK ou la Corbeille.";
         MessageBoxW(window,report.c_str(),L"Récupération des profils MIDI",MB_OK|MB_ICONINFORMATION);
-    }
-    void setMacroValue(int macro,double value){
-        if(macro<0||macro>=8)return;
-        auto& target=macroTargets[macro];
-        if(!validMacroTarget(engine.snapshot(),target)){
-            status=L"M"+number(macro+1)+L" sans cible FX active. Ouvre MACROS pour l'assigner.";
-            return;
-        }
-        target.value=std::clamp(value,0.,1.);
-        engine.setInsertParameter(target.pad,target.slot,target.parameter,target.value);
-        writeEffectAutomationPoint(target.pad,target.slot,target.parameter,target.value);
-        markProjectDirty();
     }
     void midiKeyboardData(int type,int note,int velocity,unsigned sourceKey){
         if(type!=0x90||velocity==0)return;
@@ -692,7 +680,7 @@ public:
             const int learned=lpdLearnKnob;
             for(auto& knob:lpdKnobs)if(knobMatches(knob))knob={};
             lpdKnobs[learned]={channel,data1,lab::MidiCcMode::Absolute};
-            lpdPickup[learned]={};
+            lpdKnobPositions[learned]=data2/127.;
             lpdLearnKnob=-1;
             status=saveLpdProfile()?L"LPD8 · potentiomètre appris.":L"Impossible de sauvegarder le profil LPD8.";
             return true;
@@ -792,7 +780,7 @@ public:
         case T::Volume:if(pressed)openVolume(surface.shift);break;
         case T::Lock:if(pressed)captureRibbonScene(surface.shift?1:0);break;
         case T::Auto:if(pressed)handleAutomationCommand(surface.shift);break;
-        case T::Macro:if(pressed){if(surface.shift)showMacros(surface.focusedDisplay);else openLpdPage(lpdPage==5?5:4);}break;
+        case T::Macro:if(pressed)showMacros(surface.focusedDisplay);break;
         default:break;
         }
     }
@@ -816,7 +804,8 @@ public:
         else if(surface.displays[display].module==lab::DisplayModule::Mixer&&mixerBank!=bank)showSurfaceMixer(bank);
         else if(surface.displays[display].module==lab::DisplayModule::PadMixer&&padMixerBank!=bank)showSurfacePadMixer(bank);
         const int delta=lab::midiDisplayKnobDelta(binding,data);
-        if(delta)dispatch({lab::SurfaceAction::QLinkTurn,knob,delta,display});
+        if(lab::midiDisplayUsesPosition(binding))dispatch({lab::SurfaceAction::QLinkSet,knob,data,display});
+        else if(delta)dispatch({lab::SurfaceAction::QLinkTurn,knob,delta,display});
     }
     void midiData(unsigned packed,int portIndex=-1){
         const int midiStatus=packed&255,type=midiStatus&0xf0,channel=midiStatus&15,data1=(packed>>8)&127,data2=(packed>>16)&127;
@@ -1081,7 +1070,7 @@ public:
         selectedInsert=editorInsertPage=editorDrag=0;surfaceDragDisplay=surfaceDragKnob=-1;surfaceDragStartY=surfaceDragLastStep=0;
         midiLearnTarget=midiLearnPad=midiLearnCommand=lpdLearnPad=lpdLearnKnob=lpdLearnPage=-1;
         lastEffectPad=lastEffectSlot=lastEffectParameter=-1;
-        ribbonLearn=ribbonDrag=false;lpdPickup={};lpdPickupContext=lpdWaitingKnob=-1;
+        ribbonLearn=ribbonDrag=false;
         fixedVelocity=0;macroDrag=-1;selectedMacro=0;
         qLinkBank=selectedQLink=0;
         clearManualChop();
@@ -1367,22 +1356,39 @@ public:
         fixture.midiQlinks={};
         fixture.midiCommands={};
         fixture.ribbonMidi={};
-        fixture.midiQlinks[0]={0,70,lab::MidiCcMode::Auto};
-        fixture.midiQlinks[4]={0,74,lab::MidiCcMode::Auto};
         const auto send=[&](unsigned cc,unsigned value){
             fixture.midiData(0xb0u|(cc<<8)|(value<<16));
         };
-        const auto level=[&](){return fixture.engine.snapshot().sequences[0].tracks[0].level;};
         fixture.showSurfaceMixer(0);
-        fixture.engine.setTrackLevel(0,.34);
-        for(int i=0;i<110;++i)send(70,65);
-        if(level()!=1.)smokeFailed=true;
-        for(int i=0;i<110;++i)send(70,63);
-        if(level()!=0.)smokeFailed=true;
+        for(int index=0;index<16;++index){
+            const int cc=index<8?70+index:108+index-8;
+            auto& binding=fixture.midiQlinks[index];
+            const auto level=[&](){return fixture.engine.snapshot().sequences[0].tracks[index].level;};
+            binding={0,cc,lab::MidiCcMode::Auto};
+            fixture.engine.setTrackLevel(index,.23);
+            for(int tick:{125,127})send(cc,tick);
+            if(level()!=1.){smokeTrace<<"Absolute P bank endpoint "<<index<<std::endl;smokeFailed=true;}
+            send(cc,89);
+            if(level()!=.70)smokeFailed=true;
+            for(int tick:{64,16,0})send(cc,tick);
+            if(level()!=0.)smokeFailed=true;
+            binding={0,cc,lab::MidiCcMode::Auto};
+            const int up=index%2?1:65,down=index%2?127:63;
+            fixture.engine.setTrackLevel(index,.98);
+            for(int tick=0;tick<4;++tick)send(cc,up);
+            if(level()!=1.)smokeFailed=true;
+            fixture.engine.setTrackLevel(index,.03);
+            send(cc,down);
+            if(level()!=.02)smokeFailed=true;
+            for(int tick=0;tick<3;++tick)send(cc,down);
+            if(level()!=0.)smokeFailed=true;
+        }
+        fixture.showSurfaceMixer(0);
         const auto column=fixture.trackMixerChannelBox(0,1);
         fixture.surfaceClick(column.x+5,column.y+100,false);
         if(fixture.stepTrack!=1)smokeFailed=true;
 
+        fixture.midiQlinks[4]={0,74,lab::MidiCcMode::Auto};
         fixture.engine.setInsertEffect(2,0,lab::InsertEffect::PurestDrive);
         fixture.surface.bindDisplay(1,lab::DisplayModule::Inserts,2,0);
         const auto parameter=[&](){return fixture.engine.snapshot().edits[2].inserts[0].parameters[0];};
@@ -1470,8 +1476,7 @@ public:
         if(fixture.lpdPage!=0||!fixture.loadLpdProfileFile(fixture.lpdProfile))smokeFailed=true;
         fixture.engine.setTrackLevel(0,.3);
         fixture.midiExtensionData(0xb0,0,1,115);
-        if(std::abs(fixture.engine.snapshot().sequences[0].tracks[0].level-.3)>.001)smokeFailed=true;
-        fixture.midiExtensionData(0xb0,0,1,38);
+        if(std::abs(fixture.engine.snapshot().sequences[0].tracks[0].level-.91)>.001)smokeFailed=true;
         fixture.midiExtensionData(0xb0,0,1,64);
         if(std::abs(fixture.engine.snapshot().sequences[0].tracks[0].level-.5)>.001)smokeFailed=true;
         fixture.lpdPads[2]={0,38};
@@ -1485,6 +1490,44 @@ public:
         const auto control=fixture.masterFxToggleBox(0);
         fixture.surfaceClick(control.x+3,control.y+3,false);
         if(!fixture.engine.snapshot().masterFx.enabled[int(lab::MasterStage::Compressor)])smokeFailed=true;
+
+        fixture.midiPorts[1].role=MidiRole::Extension;
+        fixture.showMacros(0);
+        using Parameter=lab::QLinkParameter;
+        for(int knob=0;knob<8;++knob){
+            const auto box=fixture.brandMacroBox(knob);
+            const int x=box.x+box.w/2,y=box.y+box.h/2;
+            const unsigned cc=80+knob;
+            const auto send=[&](unsigned tick){fixture.midiData(0xb0u|(cc<<8)|(tick<<16),1);};
+            fixture.startMacroLearn(knob);
+            send(30);
+            if(fixture.lpdKnobs[knob].cc!=int(cc))smokeFailed=true;
+            send(100);
+            const auto value=[&](){return fixture.lpdKnobValue(fixture.engine.snapshot(),knob);};
+            if(std::abs(value()-100./127.)>.001)smokeFailed=true;
+            if(!fixture.setLpdMacroTarget(fixture.engine.snapshot(),knob,{Parameter::TrackLevel,knob}))smokeFailed=true;
+            const auto level=[&](int track){return fixture.engine.snapshot().sequences[fixture.engine.snapshot().sequence].tracks[track].level;};
+            send(0);
+            if(level(knob)!=0.||value()!=0.)smokeFailed=true;
+            fixture.click(x,y,false);
+            if(fixture.macroDrag!=knob)smokeFailed=true;
+            fixture.moveMacroDrag(y-75);
+            fixture.macroDrag=-1;
+            if(std::abs(level(knob)-.25)>.001||std::abs(value()-.25)>.001)smokeFailed=true;
+            send(127);
+            if(level(knob)!=1.||value()!=1.)smokeFailed=true;
+
+            fixture.openLpdPage(5);
+            if(!fixture.setLpdMacroTarget(fixture.engine.snapshot(),knob,{Parameter::TrackLevel,knob+8}))smokeFailed=true;
+            send(0);
+            if(level(knob+8)!=0.||level(knob)!=1.)smokeFailed=true;
+            fixture.openLpdPage(4);
+        }
+        fixture.engine.setInsertEffect(0,0,lab::InsertEffect::PurestDrive);
+        fixture.legacyMacroTargets[0]={0,0,0,.5};
+        fixture.engine.setPerformanceMacroTarget(0,{});
+        fixture.midiData(0xb0u|(80u<<8)|(64u<<16),1);
+        if(std::abs(fixture.engine.snapshot().edits[0].inserts[0].parameters[0]-64./127.)>.001)smokeFailed=true;
     }
     void smokeTestMidiInputSelection(){
         static constexpr const wchar_t* names[]={L"LPD8 MK2",L"Maschine Plus MIDI",L"Maschine Plus Virtual"};
@@ -1639,22 +1682,25 @@ public:
         fixedVelocity=0;
         midiButtonIs(T::Swing,Module::Swing);
         midiButtonIs(T::Variation,Module::Variation);
-        const auto savedTarget=macroTargets[0];
+        const int savedMacroPage=lpdPage;
+        const auto savedTarget=engine.snapshot().performanceMacros[0];
         engine.stop();
         engine.selectSequence(14);
         engine.clearPattern();
         selectPad(0);
         engine.setInsertEffect(0,0,lab::InsertEffect::PurestDrive);
-        macroTargets[0]={0,0,0,.5};
+        selectLpdPage(4);
+        if(!setLpdMacroTarget(engine.snapshot(),0,{lab::QLinkParameter::Insert,0,0,0,lab::InsertEffect::PurestDrive}))smokeFailed=true;
         automationWrite=true;
         eventStep=2;
-        setMacroValue(0,.3);
+        setLpdPageControl(engine.snapshot(),0,.3);
         eventStep=3;
-        setMacroValue(0,.7);
+        setLpdPageControl(engine.snapshot(),0,.7);
         const auto snapshot=engine.snapshot();
         const auto& lane=snapshot.sequences[14].effectAutomation[0];
         if(lane.pad!=0||lane.values[2]!=300||lane.values[3]!=700)smokeFailed=true;
-        macroTargets[0]=savedTarget;
+        engine.setPerformanceMacroTarget(0,savedTarget);
+        selectLpdPage(savedMacroPage);
         automationWrite=false;
         enterStepMode();
         dispatch({lab::SurfaceAction::StepToggle,0,2});

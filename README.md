@@ -13,17 +13,19 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.8
+## Version 1.1.9
 
 ### Français
 
-- Pendant la lecture, les banques A–H marquées **NEXT** s’enchaînent à la fin de la boucle en cours. Les sons du premier temps démarrent à la position exacte, même quand elle tombe au milieu d’un bloc audio.
-- Un fondu de 2 ms raccorde le son sortant au son entrant. Dans le **Song Editor**, chaque pattern démarre avec son propre Program et son tempo.
+- Les P1–P8 de la Maschine+ utilisent toute la course reçue sur les deux pages de potards. Les valeurs absolues couvrent 0 à 100 % et les impulsions relatives restent réglables par pas de 1 % dans le mixeur.
+- Les M1–M8 du LPD8 répondent dès le premier mouvement. Dans **MACROS**, le clic droit sur un potard ou sur sa ligne permet de choisir la cible. Le glisser à la souris et les CC appris pilotent cette même cible sur la page active.
+- Le **Track Mixer** affiche le numéro, le pourcentage et un vumètre vertical par piste. La barre suit le signal après le réglage de niveau, avec un trait distinct pour la crête.
 
 ### English
 
-- During playback, an A–H bank marked **NEXT** starts at the end of the current loop. Its downbeat plays at the exact sample position, including boundaries inside an audio block.
-- A 2 ms fade smooths the audio changeover. In the **Song Editor**, each pattern starts with its own Program and tempo.
+- Maschine+ P1–P8 use the full range of both knob pages. Absolute values cover 0 to 100%, and relative messages adjust mixer levels in 1% steps.
+- LPD8 M1–M8 respond to the first movement. In **MACROS**, right-click a knob or its row to choose the target. Mouse drags and learned CCs control the same target on the active page.
+- The **Track Mixer** shows a number, percentage and vertical meter for each track. The bar follows the post-fader signal with a separate peak line.
 <!-- release-summary:end -->
 
 ## Français
@@ -61,7 +63,7 @@ En **Note**, les pads sélectionnent les blocs. En **CC**, ils ouvrent les pages
 | --- | --- |
 | **A / B** | Volumes 1–8 / 9–16 du bloc actif |
 | **C / D** | Effets 1–2 / 3–4 du pad sélectionné |
-| **E / F** | Macros libres. Clic droit sur une ligne pour choisir sa cible. |
+| **E / F** | Macros libres. Clic droit sur M1–M8 ou sur une ligne pour choisir sa cible. |
 | **G / H** | Gain et EQ / Compresseur et limiteur du master |
 
 Clique sur l’en-tête **MASTER** pour ouvrir le rack. Active les traitements voulus en bas des écrans. Les valeurs **MIX**, **PRE** et **OUT** permettent de localiser une crête. **OUT** indique la sortie après le limiteur de sécurité.
@@ -70,7 +72,7 @@ Le ruban sous **PITCH / MOD / PERFORM / NOTES** interpole les valeurs des macros
 
 ### Potards Maschine+ et mixeur
 
-Dans **MIDI CONTROL → Maschine+**, les lignes **P1–P8** indiquent leur page et le protocole détecté en mode **AUTO**. Un clic droit permet de choisir **REL 1/127**, **REL 63/65** ou **ABS** si le template l’exige. Dans **MIXER**, les barres verticales suivent la crête après le réglage de piste. Le pourcentage indique la position du réglage et la valeur **PK** indique la crête mesurée. [Voir le mixeur](docs/media/kick-mixer.png)
+Dans **MIDI CONTROL → Maschine+**, les lignes **P1–P8** indiquent leur page et le protocole détecté en mode **AUTO**. Un clic droit permet de choisir **REL 1/127**, **REL 63/65** ou **ABS** si le template l’exige. Dans **MIXER**, le pourcentage indique la position du réglage. La barre verticale suit le signal après le réglage de piste et le trait marque la crête, en rouge si elle dépasse 0 dBFS. [Voir le mixeur](docs/media/kick-mixer.png)
 
 ## English
 
@@ -101,13 +103,13 @@ In the portable app, open **MIDI CONTROL → LPD8** and select the **LPD8 MK2** 
 
 In **Note** mode, pads select blocks. In **CC** mode, they open control pages. Use separate CC numbers for the pads and knobs of the LPD8. **Shift-click** an on-screen LPD8 pad to open its control page with the mouse. The eight buttons above the displays then switch between pages.
 
-Pads **A–B** open the two mixers, **C–D** open the selected pad’s four FX slots, **E–F** open custom macros, and **G–H** open the master rack. Right-click a custom macro row to assign it. Knobs pick up the value on the new page before changing it.
+Pads **A–B** open the two mixers, **C–D** open the selected pad’s four FX slots, **E–F** open custom macros, and **G–H** open the master rack. Right-click M1–M8 or a custom macro row to choose its target. The LPD8 sends its current setting as soon as you turn it.
 
 Click the **MASTER** heading to open the rack and enable stages at the bottom of the displays. **MIX** shows the summed bus, **PRE** shows the level before the safety limiter, and **OUT** shows the output. Use **CAP A** and **CAP B** to capture two settings of the E–F macros. Drag the ribbon to blend them, or right-click it to learn a Maschine+ CC or Pitch Bend control.
 
 ### Maschine+ knobs and mixer
 
-In **MIDI CONTROL → Maschine+**, each **P1–P8** row shows its page and the protocol detected in **AUTO**. Right-click a row to choose **REL 1/127**, **REL 63/65** or **ABS** if required by the template. In **MIXER**, the vertical bars follow each track's post-fader peak. The percentage shows the control setting and **PK** shows the measured peak. [View the mixer](docs/media/kick-mixer.png)
+In **MIDI CONTROL → Maschine+**, each **P1–P8** row shows its page and the protocol detected in **AUTO**. Right-click a row to choose **REL 1/127**, **REL 63/65** or **ABS** if required by the template. In **MIXER**, the percentage shows the control setting. The vertical bar follows the post-fader signal, and the peak line turns red above 0 dBFS. [View the mixer](docs/media/kick-mixer.png)
 
 ## Contrôleurs / Controllers
 
