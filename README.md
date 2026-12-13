@@ -13,17 +13,17 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.6
+## Version 1.1.7
 
 ### Français
 
-- Dans la colonne LPD8 et dans **MIDI CONTROL → LPD8**, les pads se lisent par rangées **A–B**, **C–D**, **E–F**, **G–H**. Les potards suivent le même ordre de **M1–M2** à **M7–M8**, de gauche à droite.
-- Les affectations MIDI existantes suivent leur pad ou leur potard à son nouvel emplacement.
+- Les encodeurs d’écran P1–P8 de la Maschine+ reconnaissent les impulsions relatives répétées dans les deux sens. Le mode **AUTO** détecte les formats 1/127 et 63/65 et suit aussi les valeurs absolues qui bouclent aux extrémités. Les anciens profils conservent leurs CC et canaux. Le clic droit sur une ligne de **MIDI CONTROL → Maschine+** permet de choisir le mode.
+- Le **Track Mixer** affiche quatre pistes verticales par écran. La barre représente la crête du signal après le réglage de la piste, en amplitude linéaire. Les pourcentages de réglage et les valeurs de crête en dB restent lisibles séparément.
 
 ### English
 
-- In the LPD8 column and **MIDI CONTROL → LPD8**, pads read left to right in pairs **A–B**, **C–D**, **E–F**, **G–H**. The knobs follow the same order from **M1–M2** to **M7–M8**.
-- Existing MIDI mappings follow each pad or knob to its new position.
+- Maschine+ display encoders P1–P8 now respond to repeated relative ticks in both directions. **AUTO** detects the 1/127 and 63/65 formats and tracks absolute streams that wrap at their endpoints. Existing profiles keep their channels and CC numbers. Right-click a row in **MIDI CONTROL → Maschine+** to choose a mode.
+- The **Track Mixer** shows four vertical channels per screen. Each bar follows the track's post-fader peak on a linear amplitude scale. The level percentage and peak in dB remain visible separately.
 <!-- release-summary:end -->
 
 ## Français
@@ -68,6 +68,10 @@ Clique sur l’en-tête **MASTER** pour ouvrir le rack. Active les traitements v
 
 Le ruban sous **PITCH / MOD / PERFORM / NOTES** interpole les valeurs des macros E–F. Règle-les, clique sur **CAP A**, règle ton deuxième état puis clique sur **CAP B**. Glisse sur le ruban à la souris ou utilise son clic droit pour apprendre le CC ou le Pitch Bend de la Maschine+.
 
+### Potards Maschine+ et mixeur
+
+Dans **MIDI CONTROL → Maschine+**, les lignes **P1–P8** indiquent leur page et le protocole détecté en mode **AUTO**. Un clic droit permet de choisir **REL 1/127**, **REL 63/65** ou **ABS** si le template l’exige. Dans **MIXER**, les barres verticales suivent la crête après le réglage de piste. Le pourcentage indique la position du réglage et la valeur **PK** indique la crête mesurée. [Voir le mixeur](docs/media/kick-mixer.png)
+
 ## English
 
 KICK Lab is an independent Windows port based on the published **Behringer KICK (Music Tribe)** source. The project grew from the AudIO engine to playable pads, sample editing, sequencing and VST3. This repository hosts official ANKS Labs releases. Earlier builds, guides and development work are available in the [development archive](https://github.com/olivershadd-star/Berhinger-Kick).
@@ -100,6 +104,10 @@ In **Note** mode, pads select blocks. In **CC** mode, they open control pages. U
 Pads **A–B** open the two mixers, **C–D** open the selected pad’s four FX slots, **E–F** open custom macros, and **G–H** open the master rack. Right-click a custom macro row to assign it. Knobs pick up the value on the new page before changing it.
 
 Click the **MASTER** heading to open the rack and enable stages at the bottom of the displays. **MIX** shows the summed bus, **PRE** shows the level before the safety limiter, and **OUT** shows the output. Use **CAP A** and **CAP B** to capture two settings of the E–F macros. Drag the ribbon to blend them, or right-click it to learn a Maschine+ CC or Pitch Bend control.
+
+### Maschine+ knobs and mixer
+
+In **MIDI CONTROL → Maschine+**, each **P1–P8** row shows its page and the protocol detected in **AUTO**. Right-click a row to choose **REL 1/127**, **REL 63/65** or **ABS** if required by the template. In **MIXER**, the vertical bars follow each track's post-fader peak. The percentage shows the control setting and **PK** shows the measured peak. [View the mixer](docs/media/kick-mixer.png)
 
 ## Contrôleurs / Controllers
 

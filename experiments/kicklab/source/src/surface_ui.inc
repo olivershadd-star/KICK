@@ -265,6 +265,7 @@ Box surfaceBrowserManageBox(int display)const{return {surfaceX(display)+382,Surf
 Box surfaceSongActionBox(int display,int action)const{return {surfaceX(display)+14+action*132,SurfaceY+46,124,32};}
 Box surfaceSongRowBox(int display,int row)const{return {surfaceX(display)+14,SurfaceY+94+row*43,SurfaceContentWidth,36};}
 Box surfaceMixerTrackBox(int display,int row)const{return {surfaceX(display)+14,SurfaceY+54+row*52,SurfaceContentWidth,44};}
+Box trackMixerChannelBox(int display,int channel)const{return {surfaceX(display)+14+channel*132,SurfaceY+47,128,213};}
 Box surfaceTrackMuteBox(int display,int local)const{return {surfaceX(display)+14+(local%2)*268,SurfaceY+48+(local/2)*56,256,46};}
 Box surfaceColorBox(int color)const{return {surfaceX(0)+14+(color%6)*87,SurfaceY+60+(color/6)*62,79,52};}
 Box surfaceColorPadBox(int pad)const{return {surfaceX(1)+14+(pad%4)*130,SurfaceY+58+(pad/4)*52,122,44};}
@@ -1569,9 +1570,27 @@ void turnSurfaceQLink(int display,int knob,int delta){
 }
 
 std::wstring midiModeName(lab::MidiCcMode mode)const{
+    if(mode==lab::MidiCcMode::Auto)return L"AUTO";
     if(mode==lab::MidiCcMode::Relative1)return L"REL 1/127";
     if(mode==lab::MidiCcMode::Relative65)return L"REL 63/65";
     return L"ABS";
+}
+
+void chooseDisplayKnobMode(int index){
+    auto& binding=midiQlinks[index];
+    constexpr std::array<lab::MidiCcMode,4> modes{
+        lab::MidiCcMode::Auto,lab::MidiCcMode::Relative1,lab::MidiCcMode::Relative65,lab::MidiCcMode::Absolute
+    };
+    HMENU menu=CreatePopupMenu();
+    if(!menu)return;
+    for(unsigned i=0;i<modes.size();++i)
+        AppendMenuW(menu,MF_STRING|(binding.mode==modes[i]?MF_CHECKED:0),i+1,midiModeName(modes[i]).c_str());
+    POINT point{};GetCursorPos(&point);
+    const unsigned choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,point.x,point.y,0,window,nullptr);
+    DestroyMenu(menu);
+    if(choice==0)return;
+    binding={binding.channel,binding.cc,modes[choice-1]};
+    status=saveMidiProfile()?L"Mode du potard sauvegardé.":L"Impossible de sauvegarder le profil MIDI.";
 }
 
 std::wstring midiInputName()const{
@@ -1888,7 +1907,7 @@ bool surfaceClick(int x,int y,bool right){
             return true;
         }
         if(binding.module==lab::DisplayModule::Mixer){
-            for(int row=0;row<4;++row)if(surfaceMixerTrackBox(display,row).contains(x,y)){const int track=mixerTrackFor(display,row);selectTrack(track);if(right)toggleTrackMute(track);return true;}
+            for(int channel=0;channel<4;++channel)if(trackMixerChannelBox(display,channel).contains(x,y)){const int track=mixerTrackFor(display,channel);selectTrack(track);if(right)toggleTrackMute(track);return true;}
             return true;
         }
         if(binding.module==lab::DisplayModule::PadMixer){
@@ -1976,8 +1995,8 @@ bool surfaceClick(int x,int y,bool right){
             if(surfaceMidiNextBox(display).contains(x,y)){binding.page=std::min(midiControlPages(lpd)-1,binding.page+1);return true;}
             if(lpd){clickLpdMidiBinding(display,binding.page,x,y,right);return true;}
             for(int row=0;row<4;++row)if(surfaceMidiBindingBox(display,row).contains(x,y)){
-                if(binding.page<4){const int target=binding.page*4+row;auto& learned=midiQlinks[target];
-                    if(right){learned.mode=learned.mode==lab::MidiCcMode::Absolute?lab::MidiCcMode::Relative1:learned.mode==lab::MidiCcMode::Relative1?lab::MidiCcMode::Relative65:lab::MidiCcMode::Absolute;const bool saved=saveMidiProfile();status=L"P"+number(target+1)+L" : mode "+midiModeName(learned.mode)+(saved?L" · profil sauvegardé.":L" · sauvegarde impossible.");}
+                if(binding.page<4){const int target=binding.page*4+row;
+                    if(right)chooseDisplayKnobMode(target);
                     else {clearMidiLearn();midiLearnTarget=target;status=L"MIDI Learn armé pour P"+number(target+1)+L" — tourne maintenant le contrôle physique.";}
                 }else if(binding.page<8){const int target=padGroup*lab::SurfacePads+(binding.page-4)*4+row;auto& learned=midiPads[target];
                     const std::wstring padLabel=std::wstring(1,wchar_t(L'A'+target/lab::SurfacePads))+number(target%lab::SurfacePads+1);
@@ -2549,14 +2568,44 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
     if(binding.module==lab::DisplayModule::Mixer){
         text(dc,{box.x+14,box.y+9,290,24},L"ÉCRAN "+std::wstring(display?L"B":L"A")+L"  ·  TRACK MIXER",12,focused?accent:muted,FW_SEMIBOLD);
         text(dc,{box.x+292,box.y+9,148,24},(automationWrite?L"AUTO WRITE · ":L"")+number(mixerBank*8+1)+L"–"+number(mixerBank*8+8),9,automationWrite?RGB(255,95,90):muted,automationWrite?FW_SEMIBOLD:FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);fill(dc,{box.x+14,box.y+39,box.w-28,1},RGB(34,48,57));
-        for(int row=0;row<4;++row){
-            const int trackIndex=mixerTrackFor(display,row);const auto& track=snapshot.sequences[snapshot.sequence].tracks[trackIndex];auto b=surfaceMixerTrackBox(display,row);const bool selectedTrack=trackIndex==stepTrack;fill(dc,b,selectedTrack?RGB(31,62,59):(row%2?RGB(18,31,35):RGB(17,28,33)));
-            const std::wstring type=track.program==lab::ProgramType::Drum?L"D":L"K";text(dc,{b.x+10,b.y+2,190,20},number(trackIndex+1)+L" ["+type+L"] "+wide(snapshot.names[trackIndex]),9,selectedTrack?accent:ink,FW_SEMIBOLD,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-            int automationPoints=0;const auto& lane=mixerParameter==0?snapshot.sequences[snapshot.sequence].trackAutomation[trackIndex].level:snapshot.sequences[snapshot.sequence].trackAutomation[trackIndex].pan;for(int step=0;step<snapshot.sequences[snapshot.sequence].bars*lab::Steps;++step)if(lane[step]!=lab::AutomationUnset)++automationPoints;
-            std::wstring flags=(track.armed?std::wstring(L"REC "):std::wstring())+(track.solo?L"SOLO ":L"")+(track.mute?L"MUTE":L"");if(flags.empty())flags=automationPoints?L"AUTO "+number(automationPoints):L"PAD "+number(int(std::round(snapshot.edits[trackIndex].gain*100)))+L"%";text(dc,{b.x+204,b.y+2,74,20},flags,8,automationPoints?RGB(255,133,103):(snapshot.edits[trackIndex].gain>1.0001?RGB(241,184,88):(track.mute?RGB(255,133,103):(track.solo?RGB(241,184,88):muted))),FW_SEMIBOLD,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
-            const std::wstring value=mixerParameter==0?L"LEVEL "+number(int(std::round(track.level*100)))+L" %":(std::abs(track.pan)<.01?L"PAN C":track.pan<0?L"PAN L "+number(int(std::round(-track.pan*100))):L"PAN R "+number(int(std::round(track.pan*100))));text(dc,{b.x+278,b.y+2,108,20},value,9,accent,FW_SEMIBOLD,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
-            const double peak=snapshot.trackPeaks[trackIndex],peakDb=peak>0?20.*std::log10(peak):-60.;text(dc,{b.x+390,b.y+2,124,20},peak>0?L"PK "+decimal(peakDb,1)+L" dB":L"PK −∞",8,peak>1.00001?RGB(255,95,90):(peakDb> -6?RGB(241,184,88):muted),FW_SEMIBOLD,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
-            const Box meter{b.x+10,b.y+29,b.w-20,10};round(dc,meter,RGB(11,18,24),line);const int lit=int((meter.w-4)*std::clamp((peakDb+48.)/54.,0.,1.));if(lit>0)fill(dc,{meter.x+2,meter.y+2,lit,meter.h-4},peak>1.00001?RGB(255,95,90):(peakDb> -6?RGB(241,184,88):accent));const int zero=meter.x+2+int((meter.w-4)*(48./54.));fill(dc,{zero,meter.y-1,1,meter.h+2},RGB(235,235,235));
+        const auto& sequence=snapshot.sequences[snapshot.sequence];
+        for(int channel=0;channel<4;++channel){
+            const int index=mixerTrackFor(display,channel);
+            const auto& track=sequence.tracks[index];
+            const auto column=trackMixerChannelBox(display,channel);
+            const bool chosen=index==stepTrack;
+            const auto centered=DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;
+            round(dc,column,chosen?RGB(31,62,59):RGB(17,28,33),chosen?accent:line);
+            text(dc,{column.x+6,column.y+5,column.w-12,16},L"PISTE "+number(index+1),9,chosen?accent:muted,FW_SEMIBOLD,centered);
+            text(dc,{column.x+6,column.y+22,column.w-12,20},
+                snapshot.names[index].empty()?L"Vide":wide(snapshot.names[index]),10,ink,FW_SEMIBOLD,centered);
+
+            const double peak=snapshot.trackPeaks[index];
+            const Box meter{column.x+column.w/2-13,column.y+48,26,102};
+            round(dc,meter,RGB(9,15,20),line);
+            // The bar represents post-fader amplitude. The separate readout
+            // reports dBFS and the bar turns red when the bus exceeds unity.
+            const int lit=int(std::lround((meter.h-4)*std::clamp(peak,0.,1.)));
+            const COLORREF color=peak>1.00001?RGB(255,95,90):peak>.5?RGB(241,184,88):accent;
+            if(lit>0)fill(dc,{meter.x+3,meter.y+meter.h-2-lit,meter.w-6,lit},color);
+
+            const auto level=L"LEVEL "+number(int(std::lround(track.level*100)))+L" %";
+            const auto pan=std::abs(track.pan)<.01?L"PAN C":
+                std::wstring(track.pan<0?L"PAN L ":L"PAN R ")+number(int(std::lround(std::abs(track.pan)*100)));
+            text(dc,{column.x+4,column.y+151,column.w-8,20},mixerParameter==0?level:pan,13,accent,FW_SEMIBOLD,centered);
+            text(dc,{column.x+4,column.y+171,column.w-8,16},peak>0?L"PK "+decimal(20.*std::log10(peak),1)+L" dB":L"PK −∞",9,peak>.5?color:muted,FW_NORMAL,centered);
+
+            std::wstring flags=(track.armed?std::wstring(L"REC "):std::wstring{})+(track.solo?L"SOLO ":L"")+(track.mute?L"MUTE":L"");
+            if(flags.empty()){
+                const auto& automation=sequence.trackAutomation[index];
+                const auto& lane=mixerParameter==0?automation.level:automation.pan;
+                int points=0;
+                for(int step=0;step<sequence.bars*lab::Steps;++step)if(lane[step]!=lab::AutomationUnset)++points;
+                if(points)flags=L"AUTO "+number(points);
+                else if(std::abs(snapshot.edits[index].gain-1.)>.005)
+                    flags=L"PAD "+number(int(std::lround(snapshot.edits[index].gain*100)))+L" %";
+            }
+            text(dc,{column.x+4,column.y+189,column.w-8,18},flags,9,track.mute?RGB(255,133,103):muted,FW_SEMIBOLD,centered);
         }
         text(dc,{box.x+14,box.y+268,box.w-28,16},automationWrite?L"AUTO WRITE : mouvements enregistrés au step du transport":(mixerParameter==0?L"KNOBS : LEVEL 0–100 % par pas de 1 % · bas : PAN":L"KNOBS : PAN · haut : LEVEL · gauche/droite : banques"),9,automationWrite?RGB(255,133,103):muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);return;
     }
@@ -2701,9 +2750,13 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
         for(int row=0;row<4;++row){auto b=surfaceMidiBindingBox(display,row);
             if(binding.page<4){const int target=binding.page*4+row;const auto& learned=midiQlinks[target];const bool learning=midiLearnTarget==target;
                 if(learning)round(dc,b,RGB(64,49,25),RGB(241,184,88));else fill(dc,b,row%2?RGB(18,31,35):RGB(17,28,33));
-                text(dc,{b.x+10,b.y,52,b.h},L"K"+number(target+1),10,learning?RGB(241,184,88):accent,FW_SEMIBOLD);
+                text(dc,{b.x+10,b.y,52,b.h},L"P"+number(target%8+1),10,learning?RGB(241,184,88):accent,FW_SEMIBOLD);
                 text(dc,{b.x+62,b.y,190,b.h},learned.cc<0?L"Non assigné":L"CC "+number(learned.cc)+L" · canal "+number(learned.channel+1),10,learned.cc<0?muted:ink);
-                text(dc,{b.x+262,b.y,122,b.h},midiModeName(learned.mode),9,muted,FW_SEMIBOLD,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+                auto protocol=midiModeName(learned.mode);
+                if(learned.mode==lab::MidiCcMode::Auto&&learned.detectedMode!=lab::MidiCcMode::Auto)
+                    protocol+=L" · "+midiModeName(learned.detectedMode);
+                text(dc,{b.x+258,b.y,148,b.h},protocol,9,muted,FW_SEMIBOLD,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+                text(dc,{b.x+418,b.y,88,b.h},L"PAGE "+number(target/8+1),9,muted,FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
             }else if(binding.page<8){const int target=padGroup*lab::SurfacePads+(binding.page-4)*4+row;const auto& learned=midiPads[target];const bool learning=midiLearnPad==target;
                 if(learning)round(dc,b,RGB(64,49,25),RGB(241,184,88));else fill(dc,b,row%2?RGB(18,31,35):RGB(17,28,33));
                 text(dc,{b.x+10,b.y,74,b.h},L"PAD "+std::wstring(1,wchar_t(L'A'+padGroup))+number(target%lab::SurfacePads+1),10,learning?RGB(241,184,88):accent,FW_SEMIBOLD);

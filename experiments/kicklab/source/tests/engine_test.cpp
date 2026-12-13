@@ -1961,6 +1961,20 @@ int main(int argc,char**argv){try{
     check(midiEncoderDelta(MidiCcMode::Absolute,127,127)==1&&midiEncoderDelta(MidiCcMode::Absolute,0,0)==-1,"absolute encoder stopped at an endpoint");
     check(midiEncoderDelta(MidiCcMode::Relative1,-1,1)==1&&midiEncoderDelta(MidiCcMode::Relative1,1,127)==-1,"1/127 encoder direction failed");
     check(midiEncoderDelta(MidiCcMode::Relative1,-1,65)==1&&midiEncoderDelta(MidiCcMode::Relative1,65,63)==-1,"65/63 encoder direction failed");
+    for(const auto ticks:{std::array<int,2>{1,127},std::array<int,2>{65,63}}){
+        MidiCcBinding knob{0,70,MidiCcMode::Auto};
+        int level=42;
+        const auto turn=[&](int direction){
+            for(int i=0;i<140;++i)level=std::clamp(level+midiDisplayKnobDelta(knob,ticks[direction]),0,100);
+        };
+        turn(0);check(level==100,"repeated relative values could not reach 100 percent");
+        turn(1);check(level==0,"repeated relative values could not reach zero");
+        turn(0);check(level==100,"relative knob stalled after reversing direction");
+    }
+    MidiCcBinding wrappingKnob{0,70,MidiCcMode::Auto};
+    check(midiDisplayKnobDelta(wrappingKnob,126)==0&&midiDisplayKnobDelta(wrappingKnob,127)==1&&
+          midiDisplayKnobDelta(wrappingKnob,0)==1&&midiDisplayKnobDelta(wrappingKnob,127)==-1,
+          "the absolute display knob reversed direction at its wrap");
     check(midiToggleButtonPress(-1,0)&&midiToggleButtonPress(0,127)&&midiToggleButtonPress(127,0)&&!midiToggleButtonPress(0,0),"Maschine toggle button decoding failed");
     check(midiCommandUsesGate(MidiCommandTarget::Shift)&&midiCommandUsesGate(MidiCommandTarget::Select)&&!midiCommandUsesGate(MidiCommandTarget::Browser),"MIDI command gate classification failed");
     bool commandPressed=false;check(midiCommandTransition(MidiButtonMode::Toggle,-1,0,commandPressed)&&!commandPressed,"first zero-valued toggle press was lost");check(midiCommandTransition(MidiButtonMode::Toggle,0,127,commandPressed)&&commandPressed,"127-valued toggle press was lost");check(!midiCommandTransition(MidiButtonMode::Toggle,127,127,commandPressed),"unchanged toggle value retriggered");check(midiCommandTransition(MidiButtonMode::Gate,0,127,commandPressed)&&commandPressed&&midiCommandTransition(MidiButtonMode::Gate,127,0,commandPressed)&&!commandPressed,"gate press/release decoding failed");
@@ -2022,6 +2036,19 @@ int main(int argc,char**argv){try{
     // Metering must report three different gain stages without inventing gain:
     // track/mix before Master, PRE after Master and final limited OUT.
     {Engine metered;check(metered.load(0,path("unity.wav"),error),error.c_str());auto edit=metered.snapshot().edits[0];edit.fadeMs=0;metered.setEdit(0,edit);metered.setVolume(.5);for(int b=0;b<32;++b)metered.render(block);metered.stop();metered.trigger(0);for(int b=0;b<32;++b)metered.render(block);auto levels=metered.snapshot();check(levels.trackPeaks[0]>.95f&&levels.trackPeaks[0]<=1.001f&&levels.mixPeak>.95f&&levels.mixPeak<=1.001f,"unity track or MIX meter has false gain");check(levels.preLimiterPeak>.48f&&levels.preLimiterPeak<.53f&&levels.peak>.48f&&levels.peak<.53f&&levels.limiterReductionDb<.01f,"Master fader, PRE or OUT meter has false gain");metered.stop();metered.setTrackLevel(0,.5);metered.trigger(0);for(int b=0;b<32;++b)metered.render(block);levels=metered.snapshot();check(levels.trackPeaks[0]>.47f&&levels.trackPeaks[0]<.53f&&levels.mixPeak>.47f&&levels.mixPeak<.53f&&levels.preLimiterPeak>.23f&&levels.preLimiterPeak<.28f,"Track level percentage is not reflected by the meters");}
+    {
+        Engine metered;
+        check(metered.load(0,path("unity.wav"),error),error.c_str());
+        metered.trigger(0);
+        metered.render(block);
+        metered.setTrackLevel(0,.03);
+        for(int i=0;i<12;++i)metered.render(block);
+        const auto peak=metered.snapshot().trackPeaks[0];
+        check(peak>.027f&&peak<.031f,"a three percent fader must report a small post-fader peak");
+        metered.setTrackLevel(0,0.);
+        metered.render(block);
+        check(metered.snapshot().trackPeaks[0]==0.f,"the track meter remained lit at zero fader level");
+    }
     // The MIX meter must also reveal a real overload caused by summing tracks;
     // that overload is not to be confused with either track's 100% control.
     {Engine summed;check(summed.load(0,path("unity.wav"),error),error.c_str());check(summed.load(1,path("unity.wav"),error),error.c_str());auto edit0=summed.snapshot().edits[0],edit1=summed.snapshot().edits[1];edit0.fadeMs=edit1.fadeMs=0;summed.setEdit(0,edit0);summed.setEdit(1,edit1);summed.setVolume(.25);for(int b=0;b<32;++b)summed.render(block);summed.stop();summed.trigger(0);summed.trigger(1);for(int b=0;b<32;++b)summed.render(block);const auto levels=summed.snapshot();check(levels.trackPeaks[0]>.95f&&levels.trackPeaks[1]>.95f&&levels.mixPeak>1.9f,"summed MIX meter did not report a genuine overload");check(levels.preLimiterPeak>.47f&&levels.preLimiterPeak<.53f&&levels.limiterReductionDb<.01f,"Master attenuation did not preserve headroom after a hot floating-point MIX bus");}

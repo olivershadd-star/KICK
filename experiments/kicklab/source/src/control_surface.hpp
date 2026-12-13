@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 
 namespace lab {
 
@@ -14,13 +15,14 @@ constexpr int SurfaceMidiQLinks = 16;
 constexpr int SurfaceGroups = 8;
 constexpr int SurfaceMidiPads = SurfaceGroups * SurfacePads;
 
-enum class MidiCcMode { Absolute, Relative1, Relative65 };
+enum class MidiCcMode { Absolute, Relative1, Relative65, Auto };
 
 struct MidiCcBinding {
     int channel = -1;
     int cc = -1;
     MidiCcMode mode = MidiCcMode::Absolute;
     int lastValue = -1;
+    MidiCcMode detectedMode = MidiCcMode::Auto;
 };
 
 struct MidiPadBinding {
@@ -164,6 +166,41 @@ inline int midiEncoderDelta(MidiCcMode mode, int previous, int value) {
     if (value == 1 || value == 65) return 1;
     if (value == 127 || value == 63) return -1;
     return midiCcDelta(mode, value);
+}
+
+// Endless display knobs can send fixed relative bytes or an absolute stream
+// depending on the Controller Editor template. Decode per knob, independently
+// of the main encoder and of the absolute LPD8 potentiometers.
+inline int midiDisplayKnobDelta(MidiCcBinding& binding, int value) {
+    value=std::clamp(value,0,127);
+    const int previous=binding.lastValue;
+    binding.lastValue=value;
+    if(binding.mode==MidiCcMode::Relative1||binding.mode==MidiCcMode::Relative65)
+        return midiCcDelta(binding.mode,value);
+    if(previous<0)return 0;
+
+    if(binding.mode==MidiCcMode::Auto){
+        const auto signedTick=[](int cc){return cc==1||cc==127;};
+        const auto centeredTick=[](int cc){return cc==63||cc==65;};
+        auto& detected=binding.detectedMode;
+        if(detected==MidiCcMode::Auto){
+            if(signedTick(previous)&&signedTick(value))detected=MidiCcMode::Relative1;
+            else if(centeredTick(previous)&&centeredTick(value))detected=MidiCcMode::Relative65;
+            else if(std::abs(value-previous)==1||
+                    (!signedTick(value)&&!centeredTick(value)))detected=MidiCcMode::Absolute;
+        }
+        // A continuous sweep can start near a relative code. Once it leaves
+        // that range, follow the actual direction of the stream.
+        if(detected==MidiCcMode::Relative1&&(value>16&&value<112))detected=MidiCcMode::Absolute;
+        if(detected==MidiCcMode::Relative65&&(value<48||value>80))detected=MidiCcMode::Absolute;
+        if(detected==MidiCcMode::Relative1||detected==MidiCcMode::Relative65)
+            return midiCcDelta(detected,value);
+    }
+
+    int delta=midiAbsoluteDelta(previous,value);
+    if(previous>=124&&value<=3)delta=128+value-previous;
+    else if(previous<=3&&value>=124)delta=value-128-previous;
+    return (delta>0)-(delta<0);
 }
 
 inline int maschineTemplateKnob(int cc) {
