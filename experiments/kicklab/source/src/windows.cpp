@@ -172,7 +172,9 @@ public:
     std::array<lab::MidiPadBinding,8> lpdPads{};std::array<lab::MidiCcBinding,8> lpdKnobs{};std::array<MacroTarget,8> macroTargets{};std::filesystem::path lpdProfile,lpdBackupProfile,lpdProfileSource;int lpdLearnPad=-1,lpdLearnKnob=-1,lastEffectPad=-1,lastEffectSlot=-1,lastEffectParameter=-1;
     std::array<lab::MidiCommandBinding,8> lpdPages{};
     std::array<lab::MidiPickup,8> lpdPickup{};
-    int lpdPage=-1,lpdLearnPage=-1,lpdPickupContext=-1;
+    int lpdPage=0,lpdLearnPage=-1,lpdPickupContext=-1,lpdWaitingKnob=-1;
+    unsigned lpdLastPacked=0,lpdMessageCount=0;
+    bool lpdLearnToggle=false;
     lab::MidiCommandBinding ribbonMidi;
     bool ribbonLearn=false,ribbonDrag=false;
     std::array<int,16> defaultMaschineKnobs{},defaultMaschineSoft{};
@@ -570,7 +572,18 @@ public:
         return true;
     }
     bool loadLpdProfile(){
-        if(loadLpdProfileFile(lpdProfile)||loadLpdProfileFile(lpdBackupProfile))return true;
+        // An older build can leave a complete Learn in the staging file when
+        // replacing its backup fails. Only prefer valid, newer staging data.
+        for(const auto& profile:{lpdProfile,lpdBackupProfile}){
+            const auto temporary=lab::midi_files::sidecar(profile,L".tmp");
+            std::error_code error;
+            const auto stagedAt=std::filesystem::last_write_time(temporary,error);
+            if(!error){
+                const auto savedAt=std::filesystem::last_write_time(profile,error);
+                if((error||stagedAt>savedAt)&&loadLpdProfileFile(temporary))return true;
+            }
+            if(loadLpdProfileFile(profile))return true;
+        }
         const auto candidates=midiProfileCandidates(false);
         return std::any_of(candidates.begin(),candidates.end(),[this](const auto& source){
             return loadLpdProfileFile(source);
@@ -630,12 +643,14 @@ public:
         }else startLiveMelody(midiMelody[sourceKey],pad,notes,sequence.rootNote,inputVelocity(velocity));
     }
     bool midiExtensionData(int type,int channel,int data1,int data2){
+        if(lpdLearnPad>=0&&type!=0x90)return false;
+        if((lpdLearnPage>=0||lpdLearnKnob>=0)&&type!=0xb0)return false;
         if(type==0x90&&data2>0){
             if(lpdLearnPad>=0){
                 const int learned=lpdLearnPad;
                 for(auto& pad:lpdPads)if(pad.matches(channel,data1))pad={};
                 lpdPads[learned]={channel,data1};lpdLearnPad=-1;
-                status=saveLpdProfile()?L"LPD8 · pad Note appris.":L"Impossible de sauvegarder le profil LPD8.";
+                status=saveLpdProfile()?L"LPD8 · pad Note "+std::wstring(1,wchar_t(L'A'+learned))+L" appris.":L"Impossible de sauvegarder le profil LPD8.";
                 return true;
             }
             for(int i=0;i<8;++i)if(lpdPads[i].matches(channel,data1)){selectGroupBlock(i);return true;}
@@ -650,12 +665,13 @@ public:
             }
             const int learned=lpdLearnPage;
             auto& target=lpdPages[learned];
-            if(data2==0&&target.buttonMode==lab::MidiButtonMode::Momentary)return true;
+            const auto mode=lpdLearnToggle?lab::MidiButtonMode::Toggle:lab::MidiButtonMode::Momentary;
+            if(data2==0&&mode==lab::MidiButtonMode::Momentary)return true;
             for(int i=0;i<8;++i)if(i!=learned&&pageMatches(lpdPages[i]))lpdPages[i]={};
-            target={lab::MidiMessageKind::ControlChange,channel,data1,lab::MidiCcMode::Absolute,target.buttonMode,data2};
+            target={lab::MidiMessageKind::ControlChange,channel,data1,lab::MidiCcMode::Absolute,mode,data2};
             lpdLearnPage=-1;
-            openLpdPage(learned);
-            if(!saveLpdProfile())status=L"Impossible de sauvegarder le profil LPD8.";
+            selectLpdPage(learned);
+            status=saveLpdProfile()?L"LPD8 · page "+std::wstring(lpdPageNames[learned])+L" apprise.":L"Impossible de sauvegarder le profil LPD8.";
             return true;
         }
         if(lpdLearnKnob>=0){
@@ -676,7 +692,12 @@ public:
             if(!pageMatches(page))continue;
             bool pressed=false;
             if(lab::midiCommandTransition(page.buttonMode,page.lastValue,data2,pressed)&&
-               (pressed||page.buttonMode==lab::MidiButtonMode::Toggle))openLpdPage(i);
+                (pressed||page.buttonMode==lab::MidiButtonMode::Toggle)){
+                if(surface.displays[surface.focusedDisplay].module==lab::DisplayModule::LpdMidiControl){
+                    selectLpdPage(i);
+                    status=L"LPD8 · page "+std::wstring(lpdPageNames[i])+L" reçue.";
+                }else openLpdPage(i);
+            }
             page.lastValue=data2;
             return true;
         }
@@ -794,9 +815,14 @@ public:
         }
     }
     void midiData(unsigned packed,int portIndex=-1){
-        midiLastPacked=packed&0xffffff;++midiMessageCount;
         const int midiStatus=packed&255,type=midiStatus&0xf0,channel=midiStatus&15,data1=(packed>>8)&127,data2=(packed>>16)&127;
         const MidiRole role=portIndex>=0&&portIndex<int(midiPorts.size())?midiPorts[portIndex].role:MidiRole::Surface;
+        if(role==MidiRole::Extension){
+            lpdLastPacked=packed&0xffffff;++lpdMessageCount;
+            midiExtensionData(type,channel,data1,data2);
+            return;
+        }
+        if(role==MidiRole::Surface){midiLastPacked=packed&0xffffff;++midiMessageCount;}
         const unsigned sourceKey=(unsigned(portIndex+1)<<11)|(unsigned(channel)<<7)|unsigned(data1);
         if(type==0x80||(type==0x90&&data2==0)){
             const auto held=midiMelody.find(sourceKey);
@@ -807,7 +833,6 @@ public:
             }
         }
         if(role==MidiRole::Keyboard){midiKeyboardData(type,data1,data2,sourceKey);return;}
-        if(role==MidiRole::Extension){midiExtensionData(type,channel,data1,data2);return;}
         if(receiveRibbonMidi(type,channel,data1,data2))return;
         if(midiLearnCommand>=0&&midiLearnCommand<lab::MidiCommandCount){const bool note=type==0x90&&data2>0,cc=type==0xb0;if(note||cc){if(midiLearnCommand==int(lab::MidiCommandTarget::Turn)&&!cc){status=L"MIDI Learn rotation : utilise un encodeur envoyant un CC.";return;}auto& binding=midiCommands[midiLearnCommand];binding.kind=cc?lab::MidiMessageKind::ControlChange:lab::MidiMessageKind::Note;binding.channel=channel;binding.number=data1;binding.lastValue=-1;binding.buttonMode=lab::midiDefaultButtonMode(static_cast<lab::MidiCommandTarget>(midiLearnCommand));if(midiLearnCommand==int(lab::MidiCommandTarget::Turn))binding.mode=lab::MidiCcMode::Absolute;const int learned=midiLearnCommand;midiLearnCommand=-1;const bool saved=saveMidiProfile();status=L"MIDI Learn : commande "+number(learned+1)+L" assignée à "+(cc?L"CC ":L"note ")+number(data1)+(saved?L" · profil sauvegardé.":L" · sauvegarde impossible.");return;}}
         if(type==0x90&&data2>0&&midiLearnPad>=0&&midiLearnPad<int(midiPads.size())){
@@ -1051,7 +1076,7 @@ public:
         selectedInsert=editorInsertPage=editorDrag=0;surfaceDragDisplay=surfaceDragKnob=-1;surfaceDragStartY=surfaceDragLastStep=0;
         midiLearnTarget=midiLearnPad=midiLearnCommand=lpdLearnPad=lpdLearnKnob=lpdLearnPage=-1;
         lastEffectPad=lastEffectSlot=lastEffectParameter=-1;
-        ribbonLearn=ribbonDrag=false;lpdPickup={};lpdPickupContext=-1;
+        ribbonLearn=ribbonDrag=false;lpdPickup={};lpdPickupContext=lpdWaitingKnob=-1;
         fixedVelocity=0;macroDrag=-1;selectedMacro=0;
         qLinkBank=selectedQLink=0;
         clearManualChop();
@@ -1331,7 +1356,59 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=46;
+    static constexpr int InteractionSmokeSteps=47;
+    void smokeTestLpdMidiControl(){
+        App fixture;
+        fixture.lpdProfile=base/L"smoke-lpd-midi-control"/L"LPD8.kickmidi";
+        fixture.lpdBackupProfile=fixture.lpdProfile;
+        fixture.midiPorts[0].role=MidiRole::Surface;
+        fixture.midiPorts[1].role=MidiRole::Extension;
+        fixture.lpdPages={};
+        fixture.showSurfaceMidiControl(0);
+        const auto akai=fixture.surfaceMidiControllerBox(0,1);
+        const auto next=fixture.surfaceMidiNextBox(0);
+        const auto click=[&](Box box){fixture.surfaceClick(box.x+2,box.y+2,false);};
+        const auto expect=[&](bool result,const char* context){
+            if(!result){smokeTrace<<"LPD8: "<<context<<std::endl;smokeFailed=true;}
+        };
+        click(akai);
+        expect(fixture.surface.displays[0].module==lab::DisplayModule::LpdMidiControl&&fixture.lpdPage==0,"open controller tab");
+        click(fixture.lpdMidiBindingBox(0,0,2));
+        fixture.midiData(0x90u|(51u<<8)|(90u<<16),0);
+        expect(fixture.lpdLearnPad==2&&fixture.lpdMessageCount==0,"ignore Maschine notes during LPD8 learn");
+        fixture.midiData(0x90u|(51u<<8)|(90u<<16),1);
+        expect(fixture.lpdLearnPad<0&&fixture.lpdPads[2].matches(0,51)&&fixture.lpdMessageCount==1,"learn LPD8 note");
+
+        click(next);
+        click(fixture.lpdMidiBindingBox(0,1,1));
+        fixture.midiData(0xb0u|(47u<<8)|(127u<<16),1);
+        expect(fixture.lpdPage==1&&fixture.lpdPages[1].number==47&&
+           fixture.surface.displays[0].module==lab::DisplayModule::LpdMidiControl,"learn LPD8 page without closing the editor");
+
+        click(next);
+        click(fixture.lpdMidiBindingBox(0,2,0));
+        fixture.midiData(0xb0u|(19u<<8)|(64u<<16),0);
+        expect(fixture.lpdLearnKnob==0&&fixture.lpdKnobs[0].cc!=19,"ignore Maschine CC during LPD8 learn");
+        fixture.midiData(0xb0u|(19u<<8)|(60u<<16),1);
+        expect(fixture.lpdLearnKnob<0&&fixture.lpdKnobs[0].cc==19&&fixture.midiLastPacked==(0xb0u|(19u<<8)|(64u<<16)),"learn LPD8 knob and retain separate monitor");
+        fixture.engine.setTrackLevel(8,.5);
+        fixture.midiData(0xb0u|(19u<<8)|(64u<<16),1);
+        fixture.midiData(0xb0u|(19u<<8)|(100u<<16),0);
+        expect(std::abs(fixture.engine.snapshot().sequences[0].tracks[8].level-.5)<.001,"ignore identical Maschine CC while moving the mixer");
+        fixture.midiData(0xb0u|(19u<<8)|(100u<<16),1);
+        expect(std::abs(fixture.engine.snapshot().sequences[0].tracks[8].level-.79)<.001,"apply LPD8 mixer level");
+        fixture.lpdKnobs[0]={};
+        expect(fixture.loadLpdProfileFile(fixture.lpdProfile)&&fixture.lpdKnobs[0].cc==19&&
+           fixture.lpdPages[1].number==47&&fixture.lpdPads[2].matches(0,51),"reload the three LPD8 binding types");
+        const auto temporary=lab::midi_files::sidecar(fixture.lpdProfile,L".tmp");
+        fixture.lpdKnobs[0].cc=21;
+        if(fixture.writeLpdProfile(temporary)){
+            std::error_code error;
+            const auto time=std::filesystem::last_write_time(fixture.lpdProfile,error);
+            if(!error)std::filesystem::last_write_time(temporary,time+std::chrono::seconds(60),error);
+            expect(!error&&fixture.loadLpdProfile()&&fixture.lpdKnobs[0].cc==21,"recover a newer staged LPD8 binding");
+        }else expect(false,"stage a newer LPD8 binding");
+    }
     void smokeTestLpdPages(){
         App fixture;
         const auto folder=base/L"smoke-performance";
@@ -2000,6 +2077,7 @@ public:
         case 43:smokeTestMidiInputSelection();break;
         case 44:smokeTestMidiProfileRecovery();break;
         case 45:smokeTestLpdPages();break;
+        case 46:smokeTestLpdMidiControl();break;
         default:break;
         }
         if(!failedBefore&&smokeFailed)smokeTrace<<"Assertion failed at step "<<(smokeStep-1)<<std::endl;

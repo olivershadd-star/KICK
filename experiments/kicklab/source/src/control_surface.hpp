@@ -246,7 +246,8 @@ enum class DisplayModule {
     Metronome,
     LoopPoints,
     LpdPage,
-    Volume
+    Volume,
+    LpdMidiControl
 };
 
 // A display is only a view onto the shared engine state. Two bindings can show

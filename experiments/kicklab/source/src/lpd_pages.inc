@@ -51,9 +51,14 @@ std::wstring lpdValueText(int knob,double value)const{
     }
 }
 
+void selectLpdPage(int page){
+    if(lpdPage==page)return;
+    lpdPage=page;lpdPickupContext=lpdWaitingKnob=-1;lpdPickup={};
+}
+
 void openLpdPage(int page){
     if(page<0||page>=8)return;
-    lpdPage=page;lpdPickupContext=-1;lpdPickup={};
+    selectLpdPage(page);
     for(int display=0;display<2;++display)surface.bindDisplay(display,lab::DisplayModule::LpdPage,0,0,display);
     status=L"LPD8 · "+std::wstring(lpdPageNames[page]);
 }
@@ -104,16 +109,32 @@ void receiveLpdKnob(int knob,int data){
         const int first=(lpdPage-2)*2;
         context=(((snapshot.program*lab::Pads+selected)*256+int(inserts[first].effect))*256+int(inserts[first+1].effect));
     }else if(lpdPage<6)context=snapshot.sequence*lab::Programs+snapshot.program;
-    if(lpdPickupContext!=context){lpdPickupContext=context;lpdPickup={};}
+    if(lpdPickupContext!=context){lpdPickupContext=context;lpdWaitingKnob=-1;lpdPickup={};}
     const double current=lpdPageValue(snapshot,lpdPage,knob);
-    if(current>=0&&lpdPickup[knob].accept(data,current))
-        setLpdPageControl(snapshot,knob,lpdPage<2?std::round(data*100./127.)/100.:data/127.);
+    lpdWaitingKnob=-1;
+    if(current>=0){
+        if(lpdPickup[knob].accept(data,current))
+            setLpdPageControl(snapshot,knob,lpdPage<2?std::round(data*100./127.)/100.:data/127.);
+        else lpdWaitingKnob=knob;
+    }
+}
+
+void clearMidiLearn(){
+    lpdLearnKnob=lpdLearnPad=lpdLearnPage=-1;
+    midiLearnTarget=midiLearnPad=midiLearnCommand=-1;
+    ribbonLearn=false;
+}
+
+void startLpdNoteLearn(int pad){
+    clearMidiLearn();
+    lpdLearnPad=pad;
+    status=L"LPD8 · mode Note, frappe le pad pour le bloc "+std::wstring(1,wchar_t(L'A'+pad))+L".";
 }
 
 void startLpdPageLearn(int page,bool toggle){
-    lpdLearnKnob=lpdLearnPad=-1;
+    clearMidiLearn();
     lpdLearnPage=page;
-    lpdPages[page].buttonMode=toggle?lab::MidiButtonMode::Toggle:lab::MidiButtonMode::Momentary;
+    lpdLearnToggle=toggle;
     status=L"LPD8 · mode CC, frappe le pad pour "+std::wstring(lpdPageNames[page])+L".";
 }
 
@@ -126,6 +147,89 @@ void chooseLpdPageLearn(int page){
     const UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
     DestroyMenu(menu);
     if(choice)startLpdPageLearn(page,choice==2);
+}
+
+std::wstring activeLpdPortName()const{
+    const auto port=std::find_if(midiPorts.begin(),midiPorts.end(),[](const auto& input){
+        return input.handle&&input.role==MidiRole::Extension;
+    });
+    return port==midiPorts.end()?std::wstring{}:port->name;
+}
+
+Box lpdMidiBindingBox(int display,int page,int index)const{
+    auto box=surfaceMidiBindingBox(display,index%4);
+    box.w=(box.w-10)/2;
+    const int column=page==2?1-index/4:index/4;
+    box.x+=column*(box.w+10);
+    return box;
+}
+
+void lpdMidiBindingMenu(int page,int index){
+    HMENU menu=CreatePopupMenu();
+    if(!menu)return;
+    AppendMenuW(menu,MF_STRING,1,L"Effacer l'assignation");
+    const bool toggled=lpdPages[index].buttonMode==lab::MidiButtonMode::Toggle&&lpdPages[index].number>=0;
+    if(page==1){
+        AppendMenuW(menu,MF_STRING|(toggled?0:MF_CHECKED),2,L"Appui / relâchement");
+        AppendMenuW(menu,MF_STRING|(toggled?MF_CHECKED:0),3,L"Appuis 0 / 127 alternés");
+    }
+    POINT point{};GetCursorPos(&point);
+    const auto choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,point.x,point.y,0,window,nullptr);
+    DestroyMenu(menu);
+    if(!choice)return;
+    clearMidiLearn();
+    if(choice==1){
+        if(page==0)lpdPads[index]={};
+        else if(page==1)lpdPages[index]={};
+        else {lpdKnobs[index]={};lpdPickup[index]={};lpdWaitingKnob=-1;}
+    }else if(lpdPages[index].number<0){
+        startLpdPageLearn(index,choice==3);
+        return;
+    }else{
+        auto& binding=lpdPages[index];
+        binding.buttonMode=choice==3?lab::MidiButtonMode::Toggle:lab::MidiButtonMode::Momentary;
+        binding.lastValue=-1;
+    }
+    status=saveLpdProfile()?L"Profil LPD8 sauvegardé.":L"Impossible de sauvegarder le profil LPD8.";
+}
+
+void clickLpdMidiBinding(int display,int page,int x,int y,bool right){
+    for(int index=0;index<8;++index){
+        if(!lpdMidiBindingBox(display,page,index).contains(x,y))continue;
+        if(right)lpdMidiBindingMenu(page,index);
+        else if(page==0)startLpdNoteLearn(index);
+        else if(page==1)startLpdPageLearn(index,lpdPages[index].number>=0&&
+            lpdPages[index].buttonMode==lab::MidiButtonMode::Toggle);
+        else startMacroLearn(index);
+        return;
+    }
+}
+
+void paintLpdMidiBindings(HDC dc,int display,int page,const lab::Snapshot& snapshot){
+    const auto box=surfaceDisplayBox(display);
+    const int learning=page==0?lpdLearnPad:page==1?lpdLearnPage:lpdLearnKnob;
+    constexpr std::array<const wchar_t*,3> descriptions{L"NOTE · Sélection des blocs",L"CC · Sélection des pages",L"CC · Potards M1–M8"};
+    std::wstring hint=descriptions[page];
+    if(learning>=0)hint=status;
+    else if(page==2&&lpdWaitingKnob>=0&&lpdPage>=0){
+        const double current=lpdPageValue(snapshot,lpdPage,lpdWaitingKnob);
+        if(current>=0.)hint=L"M"+number(lpdWaitingKnob+1)+L" · Rattrapage vers "+lpdValueText(lpdWaitingKnob,current);
+    }
+    text(dc,{box.x+14,box.y+114,box.w-28,22},hint,10,learning>=0?RGB(241,184,88):ink,FW_SEMIBOLD);
+    for(int index=0;index<8;++index){
+        const auto row=lpdMidiBindingBox(display,page,index);
+        const bool armed=learning==index;
+        round(dc,row,armed?RGB(64,49,25):RGB(18,31,35),armed?RGB(241,184,88):line);
+        std::wstring label=page==2?L"M"+number(index+1):L"Pad "+std::wstring(1,wchar_t(L'A'+index));
+        if(page==1)label+=L" · "+std::wstring(lpdPageNames[index]);
+        const int channel=page==0?lpdPads[index].channel:page==1?lpdPages[index].channel:lpdKnobs[index].channel;
+        const int value=page==0?lpdPads[index].note:page==1?lpdPages[index].number:lpdKnobs[index].cc;
+        std::wstring mapping=L"Non assigné";
+        if(value>=0)mapping=(page==0?L"Note ":L"CC ")+number(value)+L" · ch "+number(channel+1);
+        if(page==1&&value>=0&&lpdPages[index].buttonMode==lab::MidiButtonMode::Toggle)mapping+=L" · Alt.";
+        text(dc,{row.x+8,row.y,156,row.h},label,9,armed?RGB(241,184,88):accent,FW_SEMIBOLD);
+        text(dc,{row.x+157,row.y,row.w-164,row.h},mapping,9,value<0?muted:ink,FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    }
 }
 
 Box masterFxToggleBox(int display)const{

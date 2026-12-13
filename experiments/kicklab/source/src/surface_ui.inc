@@ -252,6 +252,7 @@ Box surfaceMidiDeviceBox(int display)const{return {surfaceX(display)+14,SurfaceY
 Box surfaceMidiPreviousBox(int display)const{return {surfaceX(display)+406,SurfaceY+46,58,34};}
 Box surfaceMidiNextBox(int display)const{return {surfaceX(display)+472,SurfaceY+46,66,34};}
 Box surfaceMidiBindingBox(int display,int row)const{return {surfaceX(display)+14,SurfaceY+146+row*34,SurfaceContentWidth,28};}
+Box surfaceMidiControllerBox(int display,int controller)const{return {surfaceX(display)+166+controller*126,SurfaceY+8,118,26};}
 Box surfaceBrowserSourceBox(int display)const{return {surfaceX(display)+390,SurfaceY+7,148,27};}
 Box surfaceBrowserPreviousBox(int display)const{return {surfaceX(display)+14,SurfaceY+46,42,34};}
 Box surfaceBrowserCategoryBox(int display)const{return {surfaceX(display)+62,SurfaceY+46,422,34};}
@@ -701,14 +702,15 @@ bool validMacroTarget(const lab::Snapshot& snapshot,const MacroTarget& target)co
 }
 
 void showMacros(int display){
+    selectLpdPage(-1);
+    if(surface.displays[1-display].module==lab::DisplayModule::LpdPage)showSurfaceMenu(1-display);
     surface.bindDisplay(display,lab::DisplayModule::Macros,0,0,selectedMacro/4);
     surface.focusDisplay(display);
     status=L"MACROS · choisis M1–M8, puis LIER FX ou MIDI LEARN.";
 }
 
 void startMacroLearn(int macro){
-    midiLearnTarget=midiLearnPad=midiLearnCommand=lpdLearnPad=-1;
-    lpdLearnPage=-1;
+    clearMidiLearn();
     lpdLearnKnob=macro;
     status=L"MIDI LEARN M"+number(macro+1)+L" · tourne le potentiomètre du LPD8.";
 }
@@ -1238,9 +1240,17 @@ std::wstring surfaceProgramParameterValue(const lab::PadEdit& edit,int page,int 
     return L"Non assigné";
 }
 
-void showSurfaceMidiControl(int display){
-    display=std::clamp(display,0,1);surface.bindDisplay(display,lab::DisplayModule::MidiControl);surface.focusDisplay(display);
-    status=L"MIDI Control — 16 knobs, 8×16 pads et commandes Maschine+ apprenables.";
+static bool isMidiControl(lab::DisplayModule module){
+    return module==lab::DisplayModule::MidiControl||module==lab::DisplayModule::LpdMidiControl;
+}
+
+void showSurfaceMidiControl(int display,bool lpd=false){
+    display=std::clamp(display,0,1);
+    clearMidiLearn();
+    surface.bindDisplay(display,lpd?lab::DisplayModule::LpdMidiControl:lab::DisplayModule::MidiControl);
+    surface.focusDisplay(display);
+    status=lpd?L"MIDI Control · LPD8. Clique une ligne et actionne le contrôle physique.":
+        L"MIDI Control · Maschine+. Clique une ligne et actionne le contrôle physique.";
 }
 
 std::wstring surfaceBrowserModeName(int mode)const{
@@ -1570,13 +1580,15 @@ std::wstring midiInputName()const{
     int count=0;std::wstring surfaceName;for(const auto& port:midiPorts)if(port.handle){++count;if(port.role==MidiRole::Surface)surfaceName=port.name;}if(!count)return L"Choisir des entrées MIDI";if(count==1&&!surfaceName.empty())return surfaceName;return number(count)+L" entrées · "+(surfaceName.empty()?L"sans surface":surfaceName);
 }
 
-int midiControlPages()const{return 8+(lab::MidiCommandCount+3)/4;}
+int midiControlPages(bool lpd=false)const{return lpd?3:8+(lab::MidiCommandCount+3)/4;}
 
-std::wstring midiLastMessage()const{
-    if(!midiMessageCount)return L"Aucun message MIDI reçu";
-    const int midiStatus=midiLastPacked&255,type=midiStatus&0xf0,channel=midiStatus&15,data1=(midiLastPacked>>8)&127,data2=(midiLastPacked>>16)&127;
+std::wstring midiLastMessage(bool lpd)const{
+    const unsigned count=lpd?lpdMessageCount:midiMessageCount;
+    if(!count)return lpd?L"Aucun message reçu du LPD8":L"Aucun message reçu de la surface";
+    const unsigned packed=lpd?lpdLastPacked:midiLastPacked;
+    const int midiStatus=packed&255,type=midiStatus&0xf0,channel=midiStatus&15,data1=(packed>>8)&127,data2=(packed>>16)&127;
     std::wstring kind=type==0x90?L"NOTE ON":type==0x80?L"NOTE OFF":type==0xb0?L"CC":L"MIDI";
-    return kind+L"  canal "+number(channel+1)+L"  donnée "+number(data1)+L"  valeur "+number(data2)+L"  ·  #"+number(int(midiMessageCount));
+    return kind+L"  canal "+number(channel+1)+L"  donnée "+number(data1)+L"  valeur "+number(data2)+L"  ·  #"+number(int(count));
 }
 
 std::wstring midiCommandBindingText(const lab::MidiCommandBinding& binding)const{
@@ -1633,7 +1645,11 @@ void moveSurfaceMenu(int dx,int dy){
     if(module==lab::DisplayModule::ListEdit){if(dx||dy)moveListEditSelection(dx?dx:dy);return;}
     if(module==lab::DisplayModule::ColorEditor){if(dx)turnSurfaceQLink(0,0,dx);if(dy)turnSurfaceQLink(1,1,dy);return;}
     if(module==lab::DisplayModule::EditOperations){if(surface.focusedDisplay==0){if(dx)turnSurfaceQLink(0,editPadRole,dx);if(dy)setEditOperationRatio(0,2,dy>0?1.:0.);}else {if(dx)turnSurfaceQLink(1,2,dx);if(dy)turnSurfaceQLink(1,1,dy);}return;}
-    if(module==lab::DisplayModule::MidiControl&&dx){auto& binding=surface.displays[surface.focusedDisplay];binding.page=std::clamp(binding.page+(dx>0?1:-1),0,midiControlPages()-1);return;}
+    if(isMidiControl(module)&&dx){
+        auto& binding=surface.displays[surface.focusedDisplay];
+        binding.page=std::clamp(binding.page+(dx>0?1:-1),0,midiControlPages(module==lab::DisplayModule::LpdMidiControl)-1);
+        return;
+    }
     if(module==lab::DisplayModule::Sample&&dx){auto& binding=surface.displays[surface.focusedDisplay];binding.page=std::clamp(binding.page+(dx>0?1:-1),0,ProgramEditPages-1);return;}
     if(module==lab::DisplayModule::Tempo){if(dx)turnSurfaceQLink(surface.focusedDisplay,0,dx);if(dy)turnSurfaceQLink(surface.focusedDisplay,1,-dy);return;}
     if(module==lab::DisplayModule::Inserts){auto& binding=surface.displays[surface.focusedDisplay];if(dy){const int slot=(binding.slot+(dy>0?1:-1)+lab::InsertSlots)%lab::InsertSlots;const int pad=binding.pad;selectedInsert=slot;arrangeSurfaceInsertPages(pad,slot,surface.focusedDisplay);status=L"FX — slot "+number(slot+1)+L" sélectionné.";}if(dx){auto& current=surface.displays[surface.focusedDisplay];auto snapshot=engine.snapshot();const auto effect=snapshot.edits[current.pad].inserts[current.slot].effect;const int pages=std::max(1,(lab::insertParameterCount(effect)+3)/4);current.page=std::clamp(current.page+(dx>0?1:-1),0,pages-1);}return;}
@@ -1947,26 +1963,32 @@ bool surfaceClick(int x,int y,bool right){
             return true;
         }
         if(binding.module==lab::DisplayModule::Chords||binding.module==lab::DisplayModule::PadPerform||binding.module==lab::DisplayModule::NextSequence)return true;
-        if(binding.module==lab::DisplayModule::MidiControl){
+        if(isMidiControl(binding.module)){
+            const bool lpd=binding.module==lab::DisplayModule::LpdMidiControl;
+            for(int controller=0;controller<2;++controller)if(surfaceMidiControllerBox(display,controller).contains(x,y)){
+                if(bool(controller)!=lpd)showSurfaceMidiControl(display,controller!=0);
+                return true;
+            }
             if(surfaceMidiDeviceBox(display).contains(x,y)){
                 if(host)midiMenu();
                 else midiPickerRelease=right?WM_RBUTTONUP:WM_LBUTTONUP;
                 return true;
             }
             if(surfaceMidiPreviousBox(display).contains(x,y)){binding.page=std::max(0,binding.page-1);return true;}
-            if(surfaceMidiNextBox(display).contains(x,y)){binding.page=std::min(midiControlPages()-1,binding.page+1);return true;}
+            if(surfaceMidiNextBox(display).contains(x,y)){binding.page=std::min(midiControlPages(lpd)-1,binding.page+1);return true;}
+            if(lpd){clickLpdMidiBinding(display,binding.page,x,y,right);return true;}
             for(int row=0;row<4;++row)if(surfaceMidiBindingBox(display,row).contains(x,y)){
                 if(binding.page<4){const int target=binding.page*4+row;auto& learned=midiQlinks[target];
                     if(right){learned.mode=learned.mode==lab::MidiCcMode::Absolute?lab::MidiCcMode::Relative1:learned.mode==lab::MidiCcMode::Relative1?lab::MidiCcMode::Relative65:lab::MidiCcMode::Absolute;const bool saved=saveMidiProfile();status=L"P"+number(target+1)+L" : mode "+midiModeName(learned.mode)+(saved?L" · profil sauvegardé.":L" · sauvegarde impossible.");}
-                    else {midiLearnCommand=midiLearnPad=-1;midiLearnTarget=target;status=L"MIDI Learn armé pour P"+number(target+1)+L" — tourne maintenant le contrôle physique.";}
+                    else {clearMidiLearn();midiLearnTarget=target;status=L"MIDI Learn armé pour P"+number(target+1)+L" — tourne maintenant le contrôle physique.";}
                 }else if(binding.page<8){const int target=padGroup*lab::SurfacePads+(binding.page-4)*4+row;auto& learned=midiPads[target];
                     const std::wstring padLabel=std::wstring(1,wchar_t(L'A'+target/lab::SurfacePads))+number(target%lab::SurfacePads+1);
                     if(right){learned={};const bool saved=saveMidiProfile();status=L"Pad "+padLabel+(saved?L" : affectation effacée.":L" : effacement non sauvegardé.");}
-                    else {midiLearnTarget=midiLearnCommand=-1;midiLearnPad=target;status=L"MIDI Learn armé pour PAD "+padLabel+L" — frappe maintenant le pad physique.";}
+                    else {clearMidiLearn();midiLearnPad=target;status=L"MIDI Learn armé pour PAD "+padLabel+L" — frappe maintenant le pad physique.";}
                 }else {const int target=(binding.page-8)*4+row;if(target>=lab::MidiCommandCount)return true;auto& learned=midiCommands[target];
                     if(right&&target==int(lab::MidiCommandTarget::Turn)){learned.mode=learned.mode==lab::MidiCcMode::Absolute?lab::MidiCcMode::Relative1:learned.mode==lab::MidiCcMode::Relative1?lab::MidiCcMode::Relative65:lab::MidiCcMode::Absolute;const bool saved=saveMidiProfile();status=L"Rotation 4D : mode "+midiModeName(learned.mode)+(saved?L" · profil sauvegardé.":L" · sauvegarde impossible.");}
                     else if(right){learned={};const bool saved=saveMidiProfile();status=midiCommandLabels[target]+(saved?L" : affectation effacée.":L" : effacement non sauvegardé.");}
-                    else {midiLearnTarget=midiLearnPad=-1;midiLearnCommand=target;status=L"MIDI Learn armé pour "+midiCommandLabels[target]+L" — actionne le contrôle physique.";}
+                    else {clearMidiLearn();midiLearnCommand=target;status=L"MIDI Learn armé pour "+midiCommandLabels[target]+L" — actionne le contrôle physique.";}
                 }
                 return true;
             }
@@ -2207,7 +2229,7 @@ bool maschineClick(int x,int y,bool right){
     }
     for(int buttonIndex=0;buttonIndex<8;++buttonIndex)if(brandPushBox(buttonIndex).contains(x,y)){
         if(right&&surface.shift)chooseLpdPageLearn(buttonIndex);
-        else if(right){lpdLearnKnob=lpdLearnPage=-1;lpdLearnPad=buttonIndex;status=L"LPD8 Learn — frappe le pad physique destiné au bloc "+std::wstring(1,wchar_t(L'A'+buttonIndex))+L".";}
+        else if(right)startLpdNoteLearn(buttonIndex);
         else if(surface.shift)openLpdPage(buttonIndex);
         else selectGroupBlock(buttonIndex);
         return true;
@@ -2664,12 +2686,18 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
         button(dc,surfaceTempoPageBox(display),binding.page==1?L"Tempo principal":L"Mesures et signature");
         return;
     }
-    if(binding.module==lab::DisplayModule::MidiControl){
-        text(dc,{box.x+14,box.y+9,270,24},L"ÉCRAN "+std::wstring(display?L"B":L"A")+L"  ·  MIDI CONTROL",12,focused?accent:muted,FW_SEMIBOLD);
-        text(dc,{box.x+326,box.y+9,114,24},L"PAGE "+number(binding.page+1)+L" / "+number(midiControlPages()),9,muted,FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+    if(isMidiControl(binding.module)){
+        const bool lpd=binding.module==lab::DisplayModule::LpdMidiControl;
+        text(dc,{box.x+14,box.y+9,144,24},L"MIDI CONTROL",12,focused?accent:muted,FW_SEMIBOLD);
+        button(dc,surfaceMidiControllerBox(display,0),L"Maschine+",!lpd);
+        button(dc,surfaceMidiControllerBox(display,1),L"LPD8",lpd);
+        text(dc,{box.x+429,box.y+9,109,24},L"PAGE "+number(binding.page+1)+L" / "+number(midiControlPages(lpd)),9,muted,FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
         fill(dc,{box.x+14,box.y+39,box.w-28,1},RGB(34,48,57));
-        button(dc,surfaceMidiDeviceBox(display),midiInputName(),anyMidiInput());button(dc,surfaceMidiPreviousBox(display),L"<");button(dc,surfaceMidiNextBox(display),L">");
-        text(dc,{box.x+14,box.y+90,box.w-28,22},midiLastMessage(),9,midiMessageCount?accent:muted,FW_NORMAL,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        const auto lpdPort=lpd?activeLpdPortName():std::wstring{};
+        button(dc,surfaceMidiDeviceBox(display),lpd?(lpdPort.empty()?L"Choisir le LPD8":lpdPort):midiInputName(),lpd?!lpdPort.empty():anyMidiInput());
+        button(dc,surfaceMidiPreviousBox(display),L"<");button(dc,surfaceMidiNextBox(display),L">");
+        text(dc,{box.x+14,box.y+90,box.w-28,22},midiLastMessage(lpd),9,(lpd?lpdMessageCount:midiMessageCount)?accent:muted,FW_NORMAL,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        if(lpd){paintLpdMidiBindings(dc,display,binding.page,snapshot);return;}
         const bool anyLearn=midiLearnTarget>=0||midiLearnPad>=0||midiLearnCommand>=0;std::wstring learnText=midiLearnTarget>=0?L"EN ATTENTE : bouge le contrôle K"+number(midiLearnTarget+1):midiLearnPad>=0?L"EN ATTENTE : frappe le PAD "+std::wstring(1,wchar_t(L'A'+midiLearnPad/lab::SurfacePads))+number(midiLearnPad%lab::SurfacePads+1):midiLearnCommand>=0?L"EN ATTENTE : actionne "+midiCommandLabels[midiLearnCommand]:(midiProfileLoaded?L"Profil Maschine+ chargé · clic : Learn · droit : option":L"Profil Maschine+ vide · clic : Learn · droit : option");
         text(dc,{box.x+14,box.y+114,box.w-28,22},learnText,9,anyLearn?RGB(241,184,88):muted,FW_SEMIBOLD);
         for(int row=0;row<4;++row){auto b=surfaceMidiBindingBox(display,row);
@@ -2818,7 +2846,7 @@ std::wstring surfaceSoftLabel(int display,int soft,const lab::Snapshot& snapshot
             return std::array<std::wstring,4>{L"BAR −",L"BAR +",L"ALLER À",L"LONGUEUR"}[soft];
         return L"BAR "+number(soft+1);
     }
-    if(module==lab::DisplayModule::MidiControl)return std::array<std::wstring,4>{L"SAVE MIDI",L"DOSSIER",L"< PAGE",L"PAGE >"}[soft];
+    if(isMidiControl(module))return std::array<std::wstring,4>{L"SAVE MIDI",L"DOSSIER",L"< PAGE",L"PAGE >"}[soft];
     if(module==lab::DisplayModule::Menu){static const std::array<int,8> items={0,1,2,3,4,11,12,15};return surfaceMenuLabels[items[display*4+soft]];}
     return L"SOFT "+number(mixerBank*8+display*4+soft+1);
 }
@@ -2949,7 +2977,16 @@ void activateSurfaceSoft(int display,int soft,int bank=-1){
         }
         return;
     }
-    if(module==lab::DisplayModule::MidiControl){auto& binding=surface.displays[display];if(soft==0){const bool saved=saveMidiProfile();status=saved?L"Profil MIDI sauvegardé : "+portableMidiProfile.wstring():L"Impossible de sauvegarder le profil MIDI.";}else if(soft==1)ShellExecuteW(window,L"open",portableMidiProfile.parent_path().c_str(),nullptr,nullptr,SW_SHOWNORMAL);else if(soft==2)binding.page=std::max(0,binding.page-1);else binding.page=std::min(midiControlPages()-1,binding.page+1);return;}
+    if(isMidiControl(module)){
+        auto& binding=surface.displays[display];
+        const bool lpd=module==lab::DisplayModule::LpdMidiControl;
+        if(soft==0){
+            const bool saved=lpd?saveLpdProfile():saveMidiProfile();
+            status=saved?L"Profil MIDI sauvegardé.":L"Impossible de sauvegarder le profil MIDI.";
+        }else if(soft==1)ShellExecuteW(window,L"open",portableMidiProfile.parent_path().c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+        else binding.page=std::clamp(binding.page+(soft==2?-1:1),0,midiControlPages(lpd)-1);
+        return;
+    }
     if(module==lab::DisplayModule::Menu){static const std::array<int,8> items={0,1,2,3,4,11,12,15};selectSurfaceMenu(items[display*4+soft]);activateSurfaceMenu();return;}
     status=L"Soft contextuel "+number(mixerBank*8+display*4+soft+1)+L" reçu.";
 }

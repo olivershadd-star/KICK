@@ -49,7 +49,7 @@ inline bool hasSettings(const std::string& contents){
             continue;
         }
         record>>index;
-        if(type=='C')record>>kind;
+        if(!lpd&&type=='C')record>>kind;
         if(!(record>>channel>>number))continue;
         if(!lpd){
             if(kind>0&&channel>=0&&number>=0)return true;
@@ -72,9 +72,11 @@ inline bool install(const path& temporary,const path& destination){
         return true;
     }
     if(hasSettings(previous)){
-        std::filesystem::copy_file(destination,sidecar(destination,L".bak"),
-            std::filesystem::copy_options::overwrite_existing,error);
-        if(error)return false;
+        const auto backup=sidecar(destination,L".bak");
+        const auto stagedBackup=sidecar(backup,L".tmp");
+        if(!CopyFileW(destination.c_str(),stagedBackup.c_str(),FALSE)||
+           !MoveFileExW(stagedBackup.c_str(),backup.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+            return false;
     }
     return MoveFileExW(temporary.c_str(),destination.c_str(),
         MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;

@@ -13,23 +13,21 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.4
+## Version 1.1.5
 
 ### Français
 
-- Les notes communes à plusieurs pages Maschine+ restent attribuées à chaque page. KICK reconnaît les deux banques de CC du template montré dans le guide et conserve la priorité des assignations MIDI Learn. Une note unique peut identifier sa page, tandis que le bloc actif départage les notes partagées.
-- L’Akai LPD8 garde ses blocs en mode **Note**. En **CC**, ses pads peuvent appeler les vues **Mix 1–8**, **Mix 9–16**, **FX Pad 1–2**, **FX Pad 3–4**, deux pages de macros libres et deux pages **FX Master**. Les potards absolus reprennent la commande quand ils atteignent sa valeur.
-- Le rack master ajoute gain, égaliseur, compresseur et limiteur réglable, avec bypass indépendant. Le vu-mètre principal affiche la sortie, avec la somme et le niveau avant le limiteur de sécurité indiqués séparément. Le rack est sauvegardé dans le projet et utilisé par l’export WAV.
-- Le ruban **CAP A / CAP B** rappelle les deux états des macros libres pendant la lecture. **Lock** capture A et **Shift + Lock** capture B. Son affectation CC ou Pitch Bend est sauvegardée dans le profil MIDI. Les deux états font partie du projet.
-- Le choix manuel d’une mesure en Step suspend Follow. Erase et Duplicate peuvent être quittés avec leur propre bouton. Le browser protège le kit actif pendant l’enchaînement vers un autre bloc. L’enregistrement d’un projet remplace le fichier précédent après l’écriture complète.
+- **MIDI CONTROL** propose des onglets **Maschine+** et **LPD8**. Les trois pages LPD8 regroupent les pads Note, les pads CC et les potentiomètres M1–M8. Un clic sur une ligne lance l’apprentissage. Le clic droit permet d’effacer une assignation ou de choisir le comportement d’un pad CC.
+- Chaque onglet affiche les messages reçus de son contrôleur. Deux appareils peuvent émettre le même CC sur le même canal. Les profils Maschine+ et LPD8 restent distincts et les affectations de la 1.1.4 restent lisibles.
+- Les potentiomètres LPD8 pilotent **Mix 1–8** au démarrage. La page des potards indique la valeur à rejoindre pendant le rattrapage.
+- La sauvegarde des profils renouvelle la copie de secours après chaque apprentissage. KICK peut relire un profil LPD8 complet que la version précédente a laissé dans un fichier temporaire plus récent.
 
 ### English
 
-- Notes shared by Maschine+ pages keep their assignments in each page. KICK recognises the two CC banks shown in the guide, while learned bindings take priority. An unambiguous note can identify its hardware page, and the active block resolves shared notes.
-- In **Note** mode, the Akai LPD8 selects blocks. In **CC** mode, its pads can open **Mix 1–8**, **Mix 9–16**, **Pad FX 1–2**, **Pad FX 3–4**, two custom macro pages and two master effects pages. Absolute knobs pick up the current parameter value before making changes.
-- The master rack adds input gain, EQ, compressor and an adjustable limiter, each with a bypass. The main meter shows the output, with separate readings for the summed mix and the level before the safety limiter. Projects retain the rack and WAV export uses it.
-- The **CAP A / CAP B** ribbon blends two states of the custom macros during playback. **Lock** captures A and **Shift + Lock** captures B. The CC or Pitch Bend binding is stored in the MIDI profile. Both scenes are stored in the project.
-- Choosing a measure in Step pauses Follow. Press Erase or Duplicate again to leave its mode. The browser protects the active kit while a different block is queued. A project replaces the previous file after the new copy has been written.
+- **MIDI CONTROL** has **Maschine+** and **LPD8** tabs. The three LPD8 pages cover Note pads, CC pads and M1–M8. Click a row to learn its input. Right-click to clear a binding or choose how a CC pad behaves.
+- Each tab monitors its own controller, so the two devices can use the same CC and channel. Their profiles remain separate and existing 1.1.4 bindings still load.
+- LPD8 knobs start on **Mix 1–8**. The knobs page displays the target value while a knob waits for pickup.
+- Saving bindings now replaces the previous backup reliably. KICK can also reload a complete LPD8 profile left in a newer temporary file by the previous version.
 <!-- release-summary:end -->
 
 ## Français
@@ -57,7 +55,11 @@ En **PAD MODE**, les notes MIDI **36–51** jouent les seize pads. **SETTINGS �
 
 ### Pages LPD8, rack master et ruban
 
-En **Note**, les pads du LPD8 sélectionnent les blocs. Pour apprendre une page **CC**, maintiens **Shift**, fais un clic droit sur le pad correspondant dans la colonne LPD8, choisis le mode du bouton, puis frappe le pad physique en mode CC. Réserve des CC distincts pour les huit pads et les huit potards. À la souris, **Shift + clic** ouvre une page. Les huit boutons au-dessus des écrans permettent ensuite d’en changer.
+Dans le portable, ouvre **MIDI CONTROL → LPD8** et sélectionne l’entrée **LPD8 MK2**. La première page apprend les **pads Note**, la deuxième les **pads CC**, la troisième les **potards M1–M8**. Clique sur la ligne voulue puis frappe le pad dans le mode correspondant ou tourne le potard. Pour un pad CC, le clic droit permet de choisir **appui / relâchement** ou **appuis 0 / 127 alternés**. **SAVE MIDI** sauvegarde le profil de l’onglet actif.
+
+[Voir les onglets MIDI CONTROL dans KICK](docs/media/kick-lpd8-midi.png)
+
+En **Note**, les pads sélectionnent les blocs. En **CC**, ils ouvrent les pages du tableau. Réserve des CC distincts aux pads et aux potards du LPD8 sur son canal. À la souris, **Shift + clic** sur un pad LPD8 ouvre sa page de commandes. Les huit boutons au-dessus des écrans permettent ensuite d’en changer.
 
 | Pad | Commandes de M1 à M8 |
 | --- | --- |
@@ -95,7 +97,9 @@ In **PAD MODE**, MIDI notes **36–51** play the sixteen pads. **SETTINGS → Su
 
 ### LPD8 pages, master rack and ribbon
 
-In **Note** mode, the LPD8 pads select blocks. To learn a **CC** page, hold **Shift**, right-click its pad in the LPD8 column, choose the button type, and press the physical pad in CC mode. Give pads and knobs separate CC numbers. **Shift-click** opens a page with the mouse. The eight buttons above the displays then switch between pages.
+In the portable app, open **MIDI CONTROL → LPD8** and select the **LPD8 MK2** input. The first page covers **Note pads**, the second covers **CC pads**, and the third covers **knobs M1–M8**. Click the row, then hit the pad in the corresponding mode or turn the knob. Right-click a CC pad to choose **press and release** or **alternating 0 / 127**. **SAVE MIDI** saves the active tab’s profile.
+
+In **Note** mode, pads select blocks. In **CC** mode, they open control pages. Use separate CC numbers for the pads and knobs of the LPD8. **Shift-click** an on-screen LPD8 pad to open its control page with the mouse. The eight buttons above the displays then switch between pages.
 
 Pads **A–B** open the two mixers, **C–D** open the selected pad’s four FX slots, **E–F** open custom macros, and **G–H** open the master rack. Right-click a custom macro row to assign it. Knobs pick up the value on the new page before changing it.
 
