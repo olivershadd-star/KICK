@@ -281,7 +281,7 @@ void testTempoAndStretch(const std::filesystem::path& directory){
           "project did not restore local and inherited tempos");
     engine.playSong();
     std::array<float,Block*2> output{};
-    for(int elapsed=0;elapsed<Rate*3;elapsed+=Block)engine.render(output.data());
+    for(int elapsed=0;elapsed+Block<=Rate*3;elapsed+=Block)engine.render(output.data());
     check(engine.snapshot().sequence==0&&engine.snapshot().step==15,"Song switched before the final slow beat");
     engine.render(output.data());
     check(engine.snapshot().sequence==1&&engine.snapshot().step==0,"Song did not switch at the next bar");
@@ -1941,6 +1941,78 @@ void testGroupBoundaryAndEditMeasure(){
     check(state.playing&&state.group==1&&state.playBar==0&&state.step==0,"queued group missed the first beat of the next cycle");
 }
 
+void testGroupAudioTransition(const std::filesystem::path& directory){
+    Engine engine;
+    constexpr int tempoA=123,tempoB=130;
+    const auto source=(directory/"transition-ramp.wav").u8string();
+    rampWav(source,Rate*3);
+    std::string error;
+    const auto setup=[&](int bank,int pad,int tempo,double pan){
+        engine.setGroup(bank);
+        check(engine.load(pad,source,error),error.c_str());
+        auto edit=engine.snapshot().edits[pad];
+        edit.loopSync=true;
+        edit.sourceBpm=120;
+        edit.fadeMs=0;
+        engine.setEdit(pad,edit);
+        engine.setTrackPan(pad,pan);
+        engine.setBarTempo(0,tempo);
+        engine.toggle(pad,0);
+    };
+    setup(0,0,tempoA,-1.);
+    setup(1,1,tempoB,1.);
+    setup(7,2,tempoA,-1.);
+    engine.setGroup(0);
+    engine.setPlaying(true);
+    std::array<float,Block*2> output{};
+    std::vector<float> audio;
+    const auto renderTo=[&](int frame){
+        while(int(audio.size()/2)<=frame){
+            engine.render(output.data());
+            audio.insert(audio.end(),output.begin(),output.end());
+        }
+    };
+    const auto sample=[&](int frame,int channel){return std::abs(audio[frame*2+channel]);};
+    const auto checkTransition=[&](int boundary,int oldChannel){
+        const int nextChannel=1-oldChannel;
+        check(sample(boundary-1,oldChannel)>.1f&&sample(boundary-1,nextChannel)<1e-6f,
+              "new bank played early or outgoing audio was cut before the boundary");
+        check(sample(boundary+1,nextChannel)>1e-6f,"incoming loop missed the first beat inside the audio block");
+        check(std::abs(sample(boundary,oldChannel)-sample(boundary-1,oldChannel))<.002f,
+              "outgoing loop clicked at the bank boundary");
+        check(sample(boundary+60,oldChannel)>.01f&&sample(boundary+128,oldChannel)<1e-6f,
+              "outgoing loop did not fade smoothly across the audio block boundary");
+        check(sample(boundary+128,nextChannel)>.001f,"incoming loop did not continue after the fade");
+    };
+    const double durationA=4.*60.*Rate/tempoA;
+    const int boundaryB=int(std::lround(durationA));
+    const int boundaryH=int(std::lround(durationA+4.*60.*Rate/tempoB));
+    renderTo(0);
+    engine.setGroup(1);
+    renderTo(boundaryB-Block);
+    check(engine.snapshot().group==0,"bank B replaced bank A before the end of the bar");
+    renderTo(boundaryB+128);
+    checkTransition(boundaryB,0);
+    auto state=engine.snapshot();
+    check(state.playing&&state.group==1&&state.program==1&&state.step==0,"bank B did not start at step 1");
+    engine.setGroup(7);
+    renderTo(boundaryH+128);
+    checkTransition(boundaryH,1);
+    state=engine.snapshot();
+    check(state.playing&&state.group==7&&state.program==7&&state.step==0,"bank H did not start at step 1");
+
+    engine.stop();
+    audio.clear();
+    engine.addSongStep(0,1);
+    engine.addSongStep(1,1);
+    engine.playSong();
+    renderTo(boundaryB+128);
+    checkTransition(boundaryB,0);
+    state=engine.snapshot();
+    check(state.songPlaying&&state.sequence==1&&state.program==1&&state.step==0,
+          "Song advanced to bank B without its Program");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -2021,6 +2093,7 @@ int main(int argc,char**argv){try{
     testPadClipboard(dir);
     testMasterAndPerformanceMacros(dir);
     testGroupBoundaryAndEditMeasure();
+    testGroupAudioTransition(dir);
     Engine e;float block[Block*2];std::string error;
     e.render(block);for(float v:block)check(v==0,"empty engine is not silent");
     check(e.preview(path("mono.wav"),error),error.c_str());e.render(block);double previewEnergy=0;for(float value:block)previewEnergy+=value*value;

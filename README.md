@@ -13,17 +13,17 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.7
+## Version 1.1.8
 
 ### Français
 
-- Les encodeurs d’écran P1–P8 de la Maschine+ reconnaissent les impulsions relatives répétées dans les deux sens. Le mode **AUTO** détecte les formats 1/127 et 63/65 et suit aussi les valeurs absolues qui bouclent aux extrémités. Les anciens profils conservent leurs CC et canaux. Le clic droit sur une ligne de **MIDI CONTROL → Maschine+** permet de choisir le mode.
-- Le **Track Mixer** affiche quatre pistes verticales par écran. La barre représente la crête du signal après le réglage de la piste, en amplitude linéaire. Les pourcentages de réglage et les valeurs de crête en dB restent lisibles séparément.
+- Pendant la lecture, les banques A–H marquées **NEXT** s’enchaînent à la fin de la boucle en cours. Les sons du premier temps démarrent à la position exacte, même quand elle tombe au milieu d’un bloc audio.
+- Un fondu de 2 ms raccorde le son sortant au son entrant. Dans le **Song Editor**, chaque pattern démarre avec son propre Program et son tempo.
 
 ### English
 
-- Maschine+ display encoders P1–P8 now respond to repeated relative ticks in both directions. **AUTO** detects the 1/127 and 63/65 formats and tracks absolute streams that wrap at their endpoints. Existing profiles keep their channels and CC numbers. Right-click a row in **MIDI CONTROL → Maschine+** to choose a mode.
-- The **Track Mixer** shows four vertical channels per screen. Each bar follows the track's post-fader peak on a linear amplitude scale. The level percentage and peak in dB remain visible separately.
+- During playback, an A–H bank marked **NEXT** starts at the end of the current loop. Its downbeat plays at the exact sample position, including boundaries inside an audio block.
+- A 2 ms fade smooths the audio changeover. In the **Song Editor**, each pattern starts with its own Program and tempo.
 <!-- release-summary:end -->
 
 ## Français

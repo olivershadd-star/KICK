@@ -472,6 +472,7 @@ class PadPlayback : public SampleVoice {
         }
     };
 public:
+    static constexpr int transitionFadeFrames=96;
     std::unique_ptr<PadEffects> effects=std::make_unique<PadEffects>(edit);
     void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false,bool loop=false,int delay=0){
         SampleVoice::trigger(transpose,velocity,reverse,extendedPitch,loop,delay);
@@ -484,8 +485,19 @@ public:
     void stopMelody(){for(auto& voice:voices)voice.clear();}
     void stopRegions(){for(auto& voice:voices)if(voice.region)voice.clear();}
     void pauseRegions(bool paused){regionsPaused=paused;}
-    void stop()override{SampleVoice::stop();stopMelody();tail=0;melodyTail=false;}
+    void stop()override{SampleVoice::stop();stopMelody();tail=0;melodyTail=false;fadeDelay=fadeRemaining=0;}
     void resetMix(){stop();gain=edit.gain;}
+    void fadeIn(int delay,bool overlap){
+        fadeDelay=delay;
+        fadeRemaining=overlap?transitionFadeFrames:0;
+    }
+    bool renderTransition(AudIO::Buffer<float>& buffer){
+        if(!isPlaying()&&tail==0)return false;
+        const auto targets=std::exchange(sendBuffers,{});
+        process(buffer);
+        sendBuffers=targets;
+        return meterPeak>0;
+    }
     void setTrackMix(double level,double pan){trackLevel=std::clamp(level,0.,1.);trackPan=std::clamp(pan,-1.,1.);}
     void setSendTargets(const std::array<AudIO::Buffer<float>*,lab::SendBuses>& buffers,const std::array<double,lab::SendBuses>& levels){
         sendBuffers=buffers;
@@ -585,11 +597,19 @@ protected:
         const double left=trackLevel*(trackPan>0?1.-trackPan:1.);
         const double right=trackLevel*(trackPan<0?1.+trackPan:1.);
         const double velocity=melodyTail?1.:velocityGain;
+        const int fadeFrames=std::min(lab::Block,fadeDelay+fadeRemaining);
         meterPeak=0;
         for(int n=0;n<lab::Block;++n){
             gain+=(edit.gain-gain)*.004;
             out[0][n]=(tail>0||sounded)?float(out[0][n]*gain*velocity*left):0.f;
             out[1][n]=(tail>0||sounded)?float(out[1][n]*gain*velocity*right):0.f;
+            if(n<fadeFrames){
+                float fade;
+                if(fadeDelay>0){--fadeDelay;fade=0.f;}
+                else fade=1.f-float(fadeRemaining--)/transitionFadeFrames;
+                out[0][n]*=fade;
+                out[1][n]*=fade;
+            }
             meterPeak=std::max(meterPeak,std::max(std::abs(out[0][n]),std::abs(out[1][n])));
         }
         for(int bus=0;bus<lab::SendBuses;++bus){
@@ -608,6 +628,7 @@ private:
     double gain=1.,trackLevel=1.,trackPan=0.;
     float meterPeak=0;
     int tail=0;
+    int fadeDelay=0,fadeRemaining=0;
     bool melodyTail=false;
     bool regionsPaused=false;
     std::array<AudIO::Buffer<float>*,lab::SendBuses> sendBuffers{};
