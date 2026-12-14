@@ -147,6 +147,7 @@ std::shared_ptr<AudioFile<float>> decode(const std::string& path,int* originalFr
     if(length<44 || length>64*1024*1024) throw std::runtime_error("WAV invalide ou trop volumineux (maximum 64 Mo).");
     std::vector<uint8_t> raw(static_cast<size_t>(length)); in.seekg(0);
     if(!in.read(reinterpret_cast<char*>(raw.data()),length)) throw std::runtime_error("Lecture du fichier impossible.");
+    in.close();
     if(memcmp(raw.data(),"RIFF",4)||memcmp(raw.data()+8,"WAVE",4))
         throw std::runtime_error("Utilise un WAV RIFF PCM 16/24/32 bits ou flottant 32 bits.");
     // Some writers leave a placeholder or append bytes outside the RIFF body.
@@ -531,6 +532,7 @@ struct Engine::Impl {
             return true;
         }();
         (void)ready;
+        const AudIO::PatchQueue<float>::InitialGraphPatches initialPatches;
         graph=std::make_unique<AudIO::Design>(0,2);
         auto bus=graph->createBus();
         for(int i=0;i<Pads;++i) {
@@ -1146,12 +1148,31 @@ bool Engine::Impl::installSample(SampleReplacement target,const std::string& pat
     return true;
 }
 #include "sample_edit.inc"
-bool Engine::preview(const std::string& path,std::string& error){
+struct Engine::PreviewSample {
+    std::shared_ptr<const AudioFile<float>> file;
+};
+std::shared_ptr<const Engine::PreviewSample> Engine::readPreview(const std::string& path,std::string& error){
     try{
-        auto file=decode(path);std::shared_ptr<const AudioFile<float>> retired;
-        {std::lock_guard<std::mutex> lock(impl->audioMutex);impl->previewPlayer->stop();retired=impl->previewPlayer->replaceFile(std::move(file));impl->previewPlayer->edit={};impl->previewPlayer->resetMix();impl->previewPlayer->trigger();}
-        return true;
-    }catch(const std::exception& e){error=e.what();return false;}
+        return std::make_shared<const PreviewSample>(PreviewSample{decode(path)});
+    }catch(const std::exception& e){error=e.what();return {};}
+}
+void Engine::playPreview(const PreviewSample& sample){
+    std::shared_ptr<const AudioFile<float>> retired;
+    {
+        std::lock_guard<std::mutex> lock(impl->audioMutex);
+        auto& player=*impl->previewPlayer;
+        player.stop();
+        retired=player.replaceFile(sample.file);
+        player.edit={};
+        player.resetMix();
+        player.trigger();
+    }
+}
+bool Engine::preview(const std::string& path,std::string& error){
+    const auto sample=readPreview(path,error);
+    if(!sample)return false;
+    playPreview(*sample);
+    return true;
 }
 void Engine::stopPreview(){std::lock_guard<std::mutex> lock(impl->audioMutex);impl->previewPlayer->stop();}
 void Engine::trigger(int pad){triggerPitch(pad,0);}

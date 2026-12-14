@@ -71,6 +71,7 @@ struct BrowserState {
     bool external=false;
     std::filesystem::path directory, libraryDirectory, externalDirectory;
     std::vector<BrowserEntry> entries;
+    std::wstring previewError;
 };
 
 class AudioOutput {
@@ -160,6 +161,15 @@ public:
     uint64_t hostRevision=0;
     lab::SurfaceState surface;AudioOutput audio{engine,host};HWND window{};std::filesystem::path base,library,kitLibrary,midiProfile,portableMidiProfile,midiDeviceSettings,midiProfileSource,currentProject,importedProject,appearanceDirectory,appearanceSettings,wallpaperPath;
     std::array<BrowserState,lab::SurfaceDisplays> browsers{};
+    struct BrowserPreviewResult {
+        uint64_t request;
+        std::shared_ptr<const lab::Engine::PreviewSample> sample;
+        std::string error;
+    };
+    std::future<BrowserPreviewResult> browserPreview;
+    std::filesystem::path pendingBrowserPreview;
+    uint64_t browserPreviewRequest=0;
+    int browserPreviewDisplay=-1;
     int selected=0,tab=0;bool smoke=false,smokeFailed=false;int smokeStep=0;ULONGLONG smokeDeadline=0;UINT audioId=WAVE_MAPPER;std::array<MidiPort,8> midiPorts{};
     std::ofstream smokeTrace;
     std::string smokeSampleBeforeEdit;
@@ -218,7 +228,7 @@ public:
         defaultMaschineSoft.fill(-1);
         std::error_code ec;std::filesystem::create_directories(library,ec);std::filesystem::create_directories(kitLibrary/L"User",ec);std::filesystem::create_directories(appearanceDirectory,ec);for(auto& browser:browsers)browser.directory=library;std::filesystem::create_directories(midiProfile.parent_path(),ec);std::filesystem::create_directories(portableMidiProfile.parent_path(),ec);for(int i=0;i<8;++i){midiPorts[i].owner=this;midiPorts[i].index=i;lpdPads[i]={0,36+i};lpdKnobs[i].channel=0;lpdKnobs[i].cc=1+i;lpdKnobs[i].mode=lab::MidiCcMode::Absolute;}if(!host){loadMidiDevicePreference();loadMidiProfile();loadLpdProfile();SetCurrentDirectoryW(base.c_str());}loadAppearance();
     }
-    ~App(){cancelLibraryImport=true;if(!host){closeMidi();closeMidiOutput();audio.stop();}if(scaledWallpaper)DeleteObject(scaledWallpaper);delete wallpaperImage;wallpaperImage=nullptr;if(gdiplusToken)Gdiplus::GdiplusShutdown(gdiplusToken);}
+    ~App(){cancelLibraryImport=true;stopBrowserPreview();if(!host){closeMidi();closeMidiOutput();audio.stop();}if(scaledWallpaper)DeleteObject(scaledWallpaper);delete wallpaperImage;wallpaperImage=nullptr;if(gdiplusToken)Gdiplus::GdiplusShutdown(gdiplusToken);}
     void initialise(HWND h){window=h;if(host){
         hostRevision=host->restoredRevision();
         readHostedProject();
@@ -1062,6 +1072,8 @@ public:
         if(answer==IDCANCEL)return false;if(answer==IDYES)return saveProject(false);return true;
     }
     void resetProjectUi(){
+        stopBrowserPreview();
+        for(auto& browser:browsers)browser.previewError.clear();
         waveInput.stop(window);waveInput.clear();engine.clearLoopCapture();looperBars=1;looperReverse=false;
         surface=lab::SurfaceState{};selected=tab=padGroup=stepTrack=eventStep=listEditRow=mixerBank=mixerParameter=padMixerBank=padMixerParameter=0;colorSelection=3;colorAllPads=false;duplicateSourceSequence=-1;padMode=0;
         engine.setRecordArmed(false);
@@ -1086,7 +1098,6 @@ public:
         if(original){
             if(!engine.importKickProject(source,error,warnings,library.u8string()))return false;
         }else if(!engine.open(source,error,library.u8string()))return false;
-        engine.stopPreview();
         resetProjectUi();
         importedProject=original?path:std::filesystem::path{};
         currentProject=original?std::filesystem::path{}:path;
@@ -1127,6 +1138,7 @@ public:
         const std::wstring suggested=song?L"KICK-Song.wav":L"KICK-Bloc-"+std::wstring(1,wchar_t(L'A'+snapshot.group))+L".wav";
         const auto destination=choose(true,false,currentProject.parent_path(),suggested);if(destination.empty())return;
         status=song?L"Export WAV de l’arrangement Song…":L"Export WAV du pattern…";InvalidateRect(window,nullptr,FALSE);UpdateWindow(window);
+        stopBrowserPreview();
         const auto previousCursor=SetCursor(LoadCursor(nullptr,IDC_WAIT));audio.stop();
         std::string error;const bool exported=song?engine.exportSongWav(utf8(destination),error):engine.exportCurrentPatternWav(utf8(destination),error);
         audio.start(audioId);SetCursor(previousCursor);
@@ -1288,6 +1300,7 @@ public:
         case lab::SurfaceAction::PlayPause:{if(allowTransport()){auto s=engine.snapshot();engine.setPlaying(!s.playing);}break;}
         case lab::SurfaceAction::Stop:{
             if(!allowTransport())break;
+            stopBrowserPreview();
             engine.stop();recordArmed=false;engine.setRecordArmed(false);
             const auto capture=engine.loopCaptureInfo().state;
             if(capture==lab::LoopCaptureState::Armed||capture==lab::LoopCaptureState::Recording)
@@ -1928,6 +1941,96 @@ public:
         setBrowserSource(0,false,previous);
         if(browsers[0].external||!lab::SampleLibrary(library).contains(browsers[0].directory))smokeFailed=true;
     }
+    void smokeTestBrowserPreview(){
+        App fixture;
+        const auto directory=base/L"smoke-preview";
+        std::filesystem::create_directories(directory);
+        const auto kick=directory/L"A - Kick.wav",snare=directory/L"B - Snare.wav";
+        std::filesystem::copy_file(base/L"demo-kit"/L"01-Kick.wav",kick,std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::copy_file(base/L"demo-kit"/L"02-Snare.wav",snare,std::filesystem::copy_options::overwrite_existing);
+        const auto broken=directory/L"C - Broken.wav";
+        std::ofstream(broken.u8string())<<"Not a WAV";
+        const auto expect=[&](bool ok,const char* context){
+            if(!ok){smokeTrace<<"Browser preview: "<<context<<std::endl;smokeFailed=true;}
+        };
+        const auto finish=[&](){
+            // At most an obsolete selection and the latest queued selection.
+            for(int i=0;i<2&&fixture.browserPreview.valid();++i){
+                if(fixture.browserPreview.wait_for(std::chrono::seconds(1))!=std::future_status::ready){
+                    expect(false,"worker did not finish in time");return;
+                }
+                fixture.pollBrowserPreview();
+            }
+        };
+        const auto audio=[&](){
+            std::array<float,lab::Block*2> output{};
+            fixture.engine.render(output.data());
+            return output;
+        };
+        const auto expectWave=[&](const std::filesystem::path& path,const char* context){
+            lab::Engine reference;
+            std::string error;
+            std::array<float,lab::Block*2> expected{};
+            reference.render(expected.data());
+            expect(reference.preview(path.u8string(),error),"reference WAV did not decode");
+            reference.render(expected.data());
+            const auto heard=audio();
+            float peak=0,expectedPeak=0,difference=0;
+            for(size_t i=0;i<heard.size();++i){
+                peak=std::max(peak,std::abs(heard[i]));
+                expectedPeak=std::max(expectedPeak,std::abs(expected[i]));
+                difference=std::max(difference,std::abs(heard[i]-expected[i]));
+            }
+            const bool matches=peak>1e-5f&&difference<1e-6f;
+            if(!matches)smokeTrace<<"Actual peak "<<peak<<", expected "<<expectedPeak<<", difference "<<difference<<std::endl;
+            expect(matches,context);
+        };
+        const auto expectSilence=[&](const char* context){
+            const auto heard=audio();
+            expect(std::none_of(heard.begin(),heard.end(),[](float v){return std::abs(v)>1e-6f;}),context);
+        };
+        audio();
+        fixture.showSurfaceBrowser(0);
+        fixture.setBrowserSource(0,true,directory);
+        finish();
+        expectWave(kick,"AUTO must audition the first WAV when choosing a folder");
+
+        const auto first=fixture.surfaceBrowserFileBox(0,0);
+        fixture.surfaceClick(first.x+4,first.y+4,false);
+        fixture.surfaceWheel(first.x+4,first.y+4,-WHEEL_DELTA);
+        finish();
+        expectWave(snare,"wheel movement must replace an obsolete click preview");
+        fixture.surfaceClick(first.x+4,first.y+4,false);
+        finish();
+        expectWave(kick,"single click must audition without loading the pad");
+
+        const auto rotate=int(lab::MidiCommandTarget::Turn);
+        fixture.midiCommands[rotate]={lab::MidiMessageKind::ControlChange,0,8,lab::MidiCcMode::Absolute};
+        fixture.midiData(0xb0u|(8u<<8)|(35u<<16));
+        fixture.midiData(0xb0u|(8u<<8)|(36u<<16));
+        finish();
+        expectWave(snare,"4D encoder must audition the newly selected WAV");
+        fixture.midiData(0xb0u|(8u<<8)|(37u<<16));
+        finish();
+        expectSilence("broken selection must stop the previous sample");
+        expect(!fixture.browsers[0].previewError.empty(),"decode failure must be visible");
+
+        const auto mode=fixture.surfaceBrowserModeBox(0);
+        fixture.surfaceClick(mode.x+4,mode.y+4,false); // AUTO -> MAN
+        fixture.surfaceClick(first.x+4,first.y+4,false);
+        finish();
+        expectSilence("MAN must wait for Écouter");
+        fixture.activateSurfaceSoft(0,1);
+        finish();
+        expectWave(kick,"Écouter must preview in MAN");
+        const auto listen=fixture.surfaceBrowserAuditionBox(0);
+        fixture.surfaceClick(listen.x+4,listen.y+4,false);
+        fixture.surfaceClick(mode.x+4,mode.y+4,false); // MAN -> OFF while decoding
+        fixture.activateSurfaceSoft(0,1);
+        finish();
+        expectSilence("OFF must cancel unfinished previews and block manual audition");
+        expect(fixture.engine.snapshot().paths[0].empty(),"preview changed the pad sample");
+    }
     void smokeTestLibraryManagement(){
         const auto files=lab::SampleLibrary(library);
         const auto folder=files.createFolder(library,L"Library smoke "+std::to_wstring(GetTickCount64()));
@@ -1939,11 +2042,13 @@ public:
         loadSurfaceBrowserSelection(0);
         if(engine.snapshot().paths[selected]!=source.u8string())smokeFailed=true;
         const auto renamed=folder/L"Bass édition.wav";
+        finishBrowserPreviewRead();
         files.move(source,renamed,false);
         libraryMoved(0,source,renamed,false,true);
         if(browsers[0].entries.size()!=1||browsers[1].entries.size()!=1||
            browsers[0].entries.front().path!=renamed||browsers[1].entries.front().path!=renamed||
            engine.snapshot().paths[selected]!=renamed.u8string())smokeFailed=true;
+        finishBrowserPreviewRead();
         const auto removed=files.trashWave(renamed);
         libraryMoved(1,renamed,removed,false,false);
         if(!browsers[0].entries.empty()||!browsers[1].entries.empty()||
@@ -2163,7 +2268,7 @@ public:
         case 26:smokeTestKeygroup();break;
         case 27:smokeTestProgression();break;
         case 28:smokeTestLibraryManagement();break;
-        case 29:smokeTestExternalBrowser();break;
+        case 29:smokeTestExternalBrowser();smokeTestBrowserPreview();break;
         case 30:smokeTestCustomQLinks();break;
         case 31:smokeTestTimingAndRouting();break;
         case 32:smokeTestMelodyTracksAndReturnChain();break;
@@ -2312,7 +2417,7 @@ case WM_DPICHANGED:{
         SWP_NOZORDER|SWP_NOACTIVATE);
     return 0;
 }
-case WM_TIMER:app->refreshHostedProject();app->pollLibraryImport();app->drainMidiOutput();if(app->smoke){if(app->smokeStep<App::InteractionSmokeSteps)app->advanceInteractionSmokeTest();if(GetTickCount64()>app->smokeDeadline){if(app->smokeStep<App::InteractionSmokeSteps)app->smokeFailed=true;DestroyWindow(h);return 0;}}if(app->stepFollow&&app->padMode==3){const auto snapshot=app->engine.snapshot();if(snapshot.playing&&snapshot.viewBar!=snapshot.playBar){app->engine.setViewBar(snapshot.playBar);app->paintSnapshotDirty=true;}}InvalidateRect(h,nullptr,FALSE);return 0;
+case WM_TIMER:app->refreshHostedProject();app->pollLibraryImport();app->pollBrowserPreview();app->drainMidiOutput();if(app->smoke){if(app->smokeStep<App::InteractionSmokeSteps)app->advanceInteractionSmokeTest();if(GetTickCount64()>app->smokeDeadline){if(app->smokeStep<App::InteractionSmokeSteps)app->smokeFailed=true;DestroyWindow(h);return 0;}}if(app->stepFollow&&app->padMode==3){const auto snapshot=app->engine.snapshot();if(snapshot.playing&&snapshot.viewBar!=snapshot.playBar){app->engine.setViewBar(snapshot.playBar);app->paintSnapshotDirty=true;}}InvalidateRect(h,nullptr,FALSE);return 0;
 case WM_LBUTTONDOWN:case WM_RBUTTONDOWN:if(app->host)SetFocus(h);app->paintSnapshotDirty=true;try{app->click(GET_X_LPARAM(l)*DesignWidth/std::max(1,app->width),GET_Y_LPARAM(l)*DesignHeight/std::max(1,app->height),msg==WM_RBUTTONDOWN);}catch(const std::exception& error){app->status=L"Erreur de commande : "+wide(error.what());app->smokeFailed=app->smoke;}catch(...){app->status=L"Erreur de commande Windows inconnue.";app->smokeFailed=app->smoke;}InvalidateRect(h,nullptr,FALSE);return 0;
 case WM_LBUTTONDBLCLK:app->paintSnapshotDirty=true;try{app->doubleClick(GET_X_LPARAM(l)*DesignWidth/std::max(1,app->width),GET_Y_LPARAM(l)*DesignHeight/std::max(1,app->height));}catch(const std::exception& error){app->status=L"Erreur de double-clic : "+wide(error.what());app->smokeFailed=app->smoke;}catch(...){app->status=L"Erreur de double-clic Windows inconnue.";app->smokeFailed=app->smoke;}InvalidateRect(h,nullptr,FALSE);return 0;
 case WM_MOUSEMOVE:{int x=GET_X_LPARAM(l)*DesignWidth/app->width,y=GET_Y_LPARAM(l)*DesignHeight/app->height;if(app->ribbonDrag){app->moveRibbon(x);InvalidateRect(h,nullptr,FALSE);}else if(app->macroDrag>=0){app->paintSnapshotDirty=true;app->moveMacroDrag(y);InvalidateRect(h,nullptr,FALSE);}else if(app->surfaceDragDisplay>=0){app->paintSnapshotDirty=true;app->surfacePointer(y);InvalidateRect(h,nullptr,FALSE);}else if(app->editorDrag){app->paintSnapshotDirty=true;app->editorPointer(x,y);InvalidateRect(h,nullptr,FALSE);}return 0;}

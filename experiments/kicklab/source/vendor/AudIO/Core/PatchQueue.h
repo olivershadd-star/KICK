@@ -24,6 +24,19 @@ namespace AudIO
     template<typename T>
     struct PatchQueue
     {
+        // A graph under construction is private to this thread. Apply its
+        // initial patches directly, even if another graph is already live.
+        class InitialGraphPatches
+        {
+        public:
+            InitialGraphPatches() : previous( _initialGraphPatches ) { _initialGraphPatches = true; }
+            ~InitialGraphPatches() { _initialGraphPatches = previous; }
+            InitialGraphPatches( const InitialGraphPatches& ) = delete;
+            InitialGraphPatches& operator=( const InitialGraphPatches& ) = delete;
+        private:
+            bool previous;
+        };
+
         static struct PatchQueue& get()
         {
             static struct PatchQueue _s;
@@ -81,7 +94,7 @@ namespace AudIO
     private:
         void push( PatchData<T>& data )
         {
-            if( _running )
+            if( _running && !_initialGraphPatches )
             {
                 _queue.push( data );
             }
@@ -104,5 +117,6 @@ namespace AudIO
         }
         std::atomic<bool>           _running{ false };
         SPSCQUeue<PatchData<T>, 64> _queue;
+        static inline thread_local bool _initialGraphPatches = false;
     };
 }

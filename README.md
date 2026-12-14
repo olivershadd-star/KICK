@@ -13,17 +13,19 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.10
+## Version 1.1.11
 
 ### Français
 
-- Les P1–P8 de la Maschine+ partent du réglage affiché en mode AUTO ou ABS. Un mouvement ordinaire avance d’un point de pourcentage dans les mixeurs et sur les paramètres FX affichés en pourcentage, y compris Soft/Hard. Les potentiomètres du LPD8 continuent d’envoyer leur position.
-- Les ajustements des niveaux et des inserts évitent désormais de copier toute la session à chaque mouvement. Les deux pages de la Maschine+ conservent leurs CC, canaux et modes enregistrés.
+- Le routage de la préécoute est rétabli lorsque Kick recrée le moteur audio ou qu’une autre instance tourne déjà.
+- En mode **AUD AUTO**, le Browser joue le WAV sélectionné dès l’ouverture d’un dossier, puis à chaque changement de fichier au clic, à la molette ou à l’encodeur. La préécoute se prépare en arrière-plan et suit la dernière sélection.
+- **AUD MAN** utilise **Écouter**. **AUD OFF** coupe la préécoute depuis la souris et les touches d’écran. Si un WAV ne peut pas être lu, le Browser affiche l’erreur.
 
 ### English
 
-- Maschine+ P1–P8 start from the displayed setting in AUTO and ABS modes. An ordinary movement adjusts mixer and percentage-based FX controls by one percentage point, including Soft/Hard. LPD8 pots continue to send their position.
-- Level and insert adjustments now update without copying the entire session on each movement. Both Maschine+ pages keep their saved CCs, channels and modes.
+- Browser preview routing is restored when KICK recreates the audio engine or another instance is already running.
+- In **AUD AUTO**, the Browser plays the selected WAV when a folder opens and whenever a click, scroll wheel or encoder selects another file. Preview decoding runs in the background and follows the latest selection.
+- **AUD MAN** uses **Listen**. **AUD OFF** disables preview from both the mouse and screen buttons. If a WAV cannot be read, the Browser shows the error.
 <!-- release-summary:end -->
 
 ## Français

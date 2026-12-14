@@ -542,6 +542,9 @@ public:
     int splitSampleAtMarkers(int pad,const std::vector<double>& markers,const std::string& folder,int* program,std::string& error);
     bool canUndoSampleEdit(int pad);
     bool undoSampleEdit(int pad,std::string& error);
+    struct PreviewSample;
+    static std::shared_ptr<const PreviewSample> readPreview(const std::string& path,std::string& error);
+    void playPreview(const PreviewSample& sample);
     bool preview(const std::string& path,std::string& error);
     void stopPreview();
     void trigger(int pad);

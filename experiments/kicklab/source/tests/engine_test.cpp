@@ -2112,6 +2112,14 @@ int main(int argc,char**argv){try{
     check(e.preview(path("mono.wav"),error),error.c_str());e.render(block);double previewEnergy=0;for(float value:block)previewEnergy+=value*value;
     check(previewEnergy>1e-5,"browser preview is silent");auto previewState=e.snapshot();check(previewState.paths[0].empty(),"browser preview replaced a pad sample");
     e.stopPreview();e.render(block);for(float value:block)check(value==0,"browser preview did not stop");
+    {
+        Engine second;
+        check(second.preview(path("mono.wav"),error),error.c_str());
+        second.render(block);
+        double energy=0;
+        for(float value:block)energy+=value*value;
+        check(energy>1e-5,"browser preview must be connected in a second engine");
+    }
     check(e.load(0,path("mono.wav"),error),error.c_str());e.trigger(0);e.render(block);
     // The short clip keeps its 2 ms anti-click fades.
     double energy=0;for(int n=0;n<Block;++n){check(block[n*2]==block[n*2+1],"mono is not duplicated");energy+=block[n*2]*block[n*2];}check(energy>1e-5,"playback is silent with short fade");

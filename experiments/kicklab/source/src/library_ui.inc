@@ -180,8 +180,8 @@ void setBrowserSource(int display,bool external,const std::filesystem::path& dir
     browser.directory=directory;
     browser.entries.clear();
     browser.scroll=browser.selected=0;
-    engine.stopPreview();
-    refreshSurfaceBrowser(display,false);
+    stopBrowserPreview();
+    refreshSurfaceBrowser(display,true);
     status=L"Browser · "+surfaceBrowserPath(browser);
 }
 
@@ -259,16 +259,19 @@ void manageLibrary(int display,Box anchor){
                 destination=folder/entry.path.filename();
             }
             if(destination==entry.path)return;
+            finishBrowserPreviewRead();
             files.move(entry.path,destination,entry.directory);
             libraryMoved(display,entry.path,destination,entry.directory,true);
             status=L"Bibliothèque · "+destination.filename().wstring();
         }else if(command==Trash){
             const auto question=L"Mettre « "+entry.path.filename().wstring()+L" » à la corbeille de Kick ?";
             if(MessageBoxW(window,question.c_str(),L"Retirer un WAV",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
+            finishBrowserPreviewRead();
             const auto destination=files.trashWave(entry.path);
             libraryMoved(display,entry.path,destination,false,false);
             status=L"WAV retiré. Gérer permet de le restaurer.";
         }else if(command==Restore){
+            finishBrowserPreviewRead();
             const auto restored=files.restoreLastWave();
             if(restored.first.empty()){status=L"La corbeille de Kick est vide.";return;}
             libraryMoved(display,restored.first,restored.second,false,true);

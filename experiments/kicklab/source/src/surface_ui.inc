@@ -1243,12 +1243,55 @@ std::wstring surfaceBrowserModeName(int mode)const{
     return mode==1?L"AUD AUTO":mode==2?L"AUD MAN":L"AUD OFF";
 }
 
+void stopBrowserPreview(){
+    if(browserPreviewDisplay<0)return;
+    ++browserPreviewRequest;
+    browserPreviewDisplay=-1;
+    pendingBrowserPreview.clear();
+    engine.stopPreview();
+}
+
+void finishBrowserPreviewRead(){
+    stopBrowserPreview();
+    // On Windows a rename can fail while the decoder has the file open.
+    if(browserPreview.valid())browserPreview.wait();
+}
+
+void startBrowserPreview(){
+    if(browserPreview.valid()||pendingBrowserPreview.empty())return;
+    const auto path=std::exchange(pendingBrowserPreview,{});
+    try{
+        browserPreview=std::async(std::launch::async,[path,id=browserPreviewRequest]{
+            BrowserPreviewResult result{id,{},{}};
+            result.sample=lab::Engine::readPreview(path.u8string(),result.error);
+            return result;
+        });
+    }catch(const std::exception& error){
+        browsers[browserPreviewDisplay].previewError=L"Préécoute impossible : "+wide(error.what());
+    }
+}
+
+void pollBrowserPreview(){
+    if(browserPreviewDisplay>=0&&(tab!=0||surface.displays[browserPreviewDisplay].module!=lab::DisplayModule::Browser))
+        stopBrowserPreview();
+    if(!browserPreview.valid()||browserPreview.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+    const auto result=browserPreview.get();
+    if(result.request==browserPreviewRequest&&browserPreviewDisplay>=0){
+        if(result.sample)engine.playPreview(*result.sample);
+        else browsers[browserPreviewDisplay].previewError=L"Préécoute impossible : "+wide(result.error);
+    }
+    startBrowserPreview();
+}
+
 void auditionSurfaceBrowser(int display){
-    display=std::clamp(display,0,lab::SurfaceDisplays-1);auto& browser=browsers[display];
-    if(browser.selected<0||browser.selected>=int(browser.entries.size())||browser.entries[browser.selected].directory){engine.stopPreview();return;}
-    std::string error;
-    if(engine.preview(browser.entries[browser.selected].path.u8string(),error))status=L"Préécoute one-shot : "+browser.entries[browser.selected].path.filename().wstring();
-    else status=L"Préécoute impossible : "+wide(error);
+    auto& browser=browsers[display];
+    if(browser.auditionMode==0)return;
+    browser.previewError.clear();
+    stopBrowserPreview();
+    if(browser.selected<0||browser.selected>=int(browser.entries.size())||browser.entries[browser.selected].directory)return;
+    browserPreviewDisplay=display;
+    pendingBrowserPreview=browser.entries[browser.selected].path;
+    startBrowserPreview();
 }
 
 std::wstring surfaceBrowserPath(const BrowserState& browser)const{
@@ -1260,6 +1303,7 @@ std::wstring surfaceBrowserPath(const BrowserState& browser)const{
 
 void refreshSurfaceBrowser(int display,bool audition=false,const std::filesystem::path& highlight={}){
     display=std::clamp(display,0,lab::SurfaceDisplays-1);auto& browser=browsers[display];
+    browser.previewError.clear();
     const auto previous=!highlight.empty()?highlight:browser.selected>=0&&browser.selected<int(browser.entries.size())?
         browser.entries[browser.selected].path:std::filesystem::path{};
     browser.entries.clear();std::error_code error;
@@ -1278,18 +1322,34 @@ void refreshSurfaceBrowser(int display,bool audition=false,const std::filesystem
         browser.entries.push_back({it->path(),directory});
     }
     std::sort(browser.entries.begin(),browser.entries.end(),[](const auto& a,const auto& b){if(a.directory!=b.directory)return a.directory>b.directory;auto an=a.path.filename().wstring(),bn=b.path.filename().wstring();std::transform(an.begin(),an.end(),an.begin(),[](wchar_t c){return wchar_t(std::towlower(c));});std::transform(bn.begin(),bn.end(),bn.begin(),[](wchar_t c){return wchar_t(std::towlower(c));});return an<bn;});
-    if(browser.entries.empty()){browser.selected=browser.scroll=0;engine.stopPreview();}
+    if(browser.entries.empty()){
+        browser.selected=browser.scroll=0;
+        if(browserPreviewDisplay==display)stopBrowserPreview();
+    }
     else{
         const auto match=std::find_if(browser.entries.begin(),browser.entries.end(),[&](const auto& entry){return entry.path==previous;});
         if(match!=browser.entries.end())browser.selected=int(match-browser.entries.begin());
         browser.selected=std::clamp(browser.selected,0,int(browser.entries.size())-1);browser.scroll=std::clamp(browser.scroll,0,std::max(0,int(browser.entries.size())-5));if(browser.selected<browser.scroll)browser.scroll=browser.selected;if(browser.selected>=browser.scroll+5)browser.scroll=browser.selected-4;if(audition&&browser.auditionMode==1)auditionSurfaceBrowser(display);}
 }
 
-void moveSurfaceBrowserSelection(int display,int delta){
-    auto& browser=browsers[std::clamp(display,0,lab::SurfaceDisplays-1)];if(browser.entries.empty()||!delta)return;
-    const int previous=browser.selected;browser.selected=std::clamp(browser.selected+(delta>0?1:-1),0,int(browser.entries.size())-1);
+void selectSurfaceBrowserEntry(int display,int index,bool audition){
+    auto& browser=browsers[display];
+    if(index<0||index>=int(browser.entries.size()))return;
+    const bool changed=index!=browser.selected;
+    browser.selected=index;
     if(browser.selected<browser.scroll)browser.scroll=browser.selected;if(browser.selected>=browser.scroll+5)browser.scroll=browser.selected-4;
-    if(browser.selected!=previous&&browser.auditionMode==1)auditionSurfaceBrowser(display);
+    if(audition&&browser.auditionMode==1)auditionSurfaceBrowser(display);
+    else if(changed){
+        browser.previewError.clear();
+        if(browserPreviewDisplay==display)stopBrowserPreview();
+    }
+}
+
+void moveSurfaceBrowserSelection(int display,int delta){
+    const auto& browser=browsers[display];
+    if(browser.entries.empty()||!delta)return;
+    const int index=std::clamp(browser.selected+(delta>0?1:-1),0,int(browser.entries.size())-1);
+    if(index!=browser.selected)selectSurfaceBrowserEntry(display,index,true);
 }
 
 void moveSurfaceBrowserCategory(int display,int delta){
@@ -1306,7 +1366,7 @@ void moveSurfaceBrowserCategory(int display,int delta){
         if(browser.selected<0||browser.selected>=int(browser.entries.size())||!browser.entries[browser.selected].directory)return;
         browser.directory=browser.entries[browser.selected].path;
     }
-    browser.selected=browser.scroll=0;engine.stopPreview();refreshSurfaceBrowser(display,true,highlight);status=L"Browser KICK — "+surfaceBrowserPath(browser)+L".";
+    browser.selected=browser.scroll=0;stopBrowserPreview();refreshSurfaceBrowser(display,true,highlight);status=L"Browser KICK — "+surfaceBrowserPath(browser)+L".";
 }
 
 void loadSurfaceBrowserSelection(int display){
@@ -1315,7 +1375,7 @@ void loadSurfaceBrowserSelection(int display){
     // The selected pad is the single load destination. A display may have
     // previously hosted Sequencer/Programs, whose bindings intentionally do
     // not follow pad selection; never reuse that stale display-local pad here.
-    const int pad=std::clamp(selected,0,lab::Pads-1);surface.displays[display].pad=pad;std::string error;engine.stopPreview();const auto file=browser.entries[browser.selected].path;
+    const int pad=std::clamp(selected,0,lab::Pads-1);surface.displays[display].pad=pad;std::string error;stopBrowserPreview();const auto file=browser.entries[browser.selected].path;
     if(engine.load(pad,file.u8string(),error,true)){
         if(surface.displays[0].module==lab::DisplayModule::Keygroups){
             selectKeyZone(pad);
@@ -1337,7 +1397,7 @@ void showSurfaceBrowser(int display){
 void closeSurfaceModule(){
     const int display=surface.focusedDisplay;
     if(surface.displays[display].module==lab::DisplayModule::Browser){
-        engine.stopPreview();
+        if(browserPreviewDisplay==display)stopBrowserPreview();
         if(display==1&&surface.displays[0].module==lab::DisplayModule::Keygroups){
             const auto snapshot=engine.snapshot();
             if(snapshot.programs[snapshot.program].keyZones){showSurfaceKeygroups();return;}
@@ -1930,9 +1990,19 @@ bool surfaceClick(int x,int y,bool right){
             }
             if(surfaceBrowserPreviousBox(display).contains(x,y)){moveSurfaceBrowserCategory(display,-1);return true;}
             if(surfaceBrowserNextBox(display).contains(x,y)){moveSurfaceBrowserCategory(display,1);return true;}
-            for(int row=0;row<5;++row)if(surfaceBrowserFileBox(display,row).contains(x,y)){const int index=browser.scroll+row;if(index<int(browser.entries.size())){browser.selected=index;if(!right&&browser.auditionMode==1)auditionSurfaceBrowser(display);}if(right){if(browser.external)chooseBrowserSource(display,surfaceBrowserFileBox(display,row));else manageLibrary(display,surfaceBrowserFileBox(display,row));}return true;}
-            if(surfaceBrowserModeBox(display).contains(x,y)){browser.auditionMode=(browser.auditionMode+1)%3;if(browser.auditionMode==0)engine.stopPreview();else if(browser.auditionMode==1)auditionSurfaceBrowser(display);status=L"Browser KICK — mode de préécoute "+surfaceBrowserModeName(browser.auditionMode)+L".";return true;}
-            if(surfaceBrowserAuditionBox(display).contains(x,y)){if(browser.auditionMode!=0)auditionSurfaceBrowser(display);return true;}
+            for(int row=0;row<5;++row)if(surfaceBrowserFileBox(display,row).contains(x,y)){
+                selectSurfaceBrowserEntry(display,browser.scroll+row,!right);
+                if(right){if(browser.external)chooseBrowserSource(display,surfaceBrowserFileBox(display,row));else manageLibrary(display,surfaceBrowserFileBox(display,row));}
+                return true;
+            }
+            if(surfaceBrowserModeBox(display).contains(x,y)){
+                browser.auditionMode=(browser.auditionMode+1)%3;
+                browser.previewError.clear();
+                if(browser.auditionMode==1)auditionSurfaceBrowser(display);
+                else if(browserPreviewDisplay==display)stopBrowserPreview();
+                return true;
+            }
+            if(surfaceBrowserAuditionBox(display).contains(x,y)){auditionSurfaceBrowser(display);return true;}
             if(surfaceBrowserLoadBox(display).contains(x,y)){loadSurfaceBrowserSelection(display);return true;}
             if(surfaceBrowserManageBox(display).contains(x,y)){if(browser.external)chooseBrowserSource(display,surfaceBrowserManageBox(display));else manageLibrary(display,surfaceBrowserManageBox(display));return true;}
             return true;
@@ -2612,6 +2682,7 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
             const bool directory=index<int(browser.entries.size())&&browser.entries[index].directory;const std::wstring name=index<int(browser.entries.size())?(directory?L"[DOSSIER]  ":L"")+browser.entries[index].path.filename().wstring():(row==0&&browser.entries.empty()?L"Dossier vide":L"");
             text(dc,{b.x+10,b.y,b.w-20,b.h},name,10,selectedFile?bg:(browser.entries.empty()?muted:ink),selectedFile?FW_SEMIBOLD:FW_NORMAL);
         }
+        if(!browser.previewError.empty())text(dc,{box.x+14,box.y+240,box.w-28,12},browser.previewError,9,RGB(255,133,103));
         const bool directory=browser.selected>=0&&browser.selected<int(browser.entries.size())&&browser.entries[browser.selected].directory;button(dc,surfaceBrowserModeBox(display),surfaceBrowserModeName(browser.auditionMode),browser.auditionMode>0);button(dc,surfaceBrowserAuditionBox(display),L"Écouter",browser.auditionMode>0&&!directory);button(dc,surfaceBrowserLoadBox(display),directory?L"Ouvrir":L"Charger",!browser.entries.empty());button(dc,surfaceBrowserManageBox(display),libraryImport.valid()?L"Import en cours":browser.external?L"Source":L"Gérer");
         return;
     }
