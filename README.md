@@ -13,19 +13,21 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.11
+## Version 1.1.12
 
 ### Français
 
-- Le routage de la préécoute est rétabli lorsque Kick recrée le moteur audio ou qu’une autre instance tourne déjà.
-- En mode **AUD AUTO**, le Browser joue le WAV sélectionné dès l’ouverture d’un dossier, puis à chaque changement de fichier au clic, à la molette ou à l’encodeur. La préécoute se prépare en arrière-plan et suit la dernière sélection.
-- **AUD MAN** utilise **Écouter**. **AUD OFF** coupe la préécoute depuis la souris et les touches d’écran. Si un WAV ne peut pas être lu, le Browser affiche l’erreur.
+- Browser sur deux écrans avec bibliothèques externes Samples, Loops, Kits et Packs. Les WAV peuvent être préécoutés, chargés et enregistrés depuis la surface.
+- Navigation FX par pad et par slot au 4D. Copy, Paste, Erase et Undo suivent la cible sélectionnée, du kit à la macro.
+- Le Slide Maschine+ reçoit un CC ou le Pitch Bend. Ses deux blocs A–H sont sélectionnables et la barre indique la position du ruban.
+- Les macros disposent de pistes d’automation et de réglages de LFO propres.
 
 ### English
 
-- Browser preview routing is restored when KICK recreates the audio engine or another instance is already running.
-- In **AUD AUTO**, the Browser plays the selected WAV when a folder opens and whenever a click, scroll wheel or encoder selects another file. Preview decoding runs in the background and follows the latest selection.
-- **AUD MAN** uses **Listen**. **AUD OFF** disables preview from both the mouse and screen buttons. If a WAV cannot be read, the Browser shows the error.
+- Two-screen Browser with configurable external Samples, Loops, Kits and Packs. Preview, load and save WAV files from the surface.
+- Navigate pad FX and slots with the 4D encoder. Copy, Paste, Erase and Undo use the selected editing target.
+- The Maschine+ Slide learns a CC or Pitch Bend, offers selectable A–H endpoints and displays the ribbon position.
+- Macros have independent automation tracks and LFO settings.
 <!-- release-summary:end -->
 
 ## Français

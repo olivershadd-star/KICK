@@ -1757,6 +1757,73 @@ void testKickProjectImport(const std::filesystem::path& directory,const std::fil
           "malformed XML changed the existing session");
 }
 
+void testWorkspaceEditingAndSlide(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto sample=(directory/"unity.wav").u8string();
+    check(engine.load(0,sample,error),error.c_str());
+    engine.setPadLevel(0,.35);
+    engine.setInsertEffect(0,2,InsertEffect::PurestDrive);
+    engine.setInsertParameter(0,2,0,.62);
+    engine.toggle(0,0);
+    StepEvent hit;
+    hit.velocity=86;hit.timingOffset=12;
+    engine.setStepEvent(0,0,hit);
+    const auto copied=engine.captureEdit({EditScope::Kit,0});
+    engine.setPlaying(true);
+    engine.setGroup(1);
+    check(copied&&engine.applyEdit({EditScope::Kit,1},copied.get(),error),error.c_str());
+    check(engine.snapshot().sequence==0,"editing queued B changed the running block");
+    const auto b=engine.editingSnapshot(1,0);
+    check(b.paths[0]==sample&&b.edits[0].gain==.35&&b.edits[0].inserts[2].parameters[0]==.62,
+        "paste kit lost its sample, mix or FX");
+    check(b.sequences[1].drum[0][0]&&b.sequences[1].drumEvents[0][0].velocity==86,
+        "paste kit lost the pattern event");
+    auto track=engine.captureEdit({EditScope::Track,1,0,0});
+    check(track&&engine.applyEdit({EditScope::Track,1,0,4},track.get(),error),error.c_str());
+    check(engine.editingSnapshot(1,0).sequences[1].drumEvents[4][0].timingOffset==12,
+        "track paste lost groove timing");
+    check(engine.editingSnapshot(1,0).paths[4].empty(),"track paste replaced the destination sound");
+
+    engine.stop();engine.setGroup(0);
+    check(engine.setPerformanceMacroTarget(0,{QLinkParameter::PadGain,0}),"macro target unavailable");
+    check(engine.setPerformanceMacro(0,.42,false,2),"macro could not write automation");
+    MacroMotion motion;
+    motion.wave=MacroWave::Triangle;motion.rate=2.;motion.depth=.3;motion.curve=.25;
+    check(engine.setMacroMotion(0,motion),"macro could not set LFO");
+    const auto macro=engine.captureEdit({EditScope::Macro,0,0,0,0,0,-1,0});
+    check(macro&&engine.applyEdit({EditScope::Macro,0,0,0,0,0,-1,4},macro.get(),error),error.c_str());
+    check(engine.applyEdit({EditScope::Macro,0,0,0,0,0,-1,0},nullptr,error),error.c_str());
+    const auto state=engine.snapshot();
+    check(state.macroMotion[4].wave==MacroWave::Triangle&&state.macroMotion[4].depth==.3&&
+        state.sequences[0].macroAutomation[4][2]==420&&state.sequences[0].macroAutomation[0].count()==0,
+        "macro paste or erase lost independent automation and LFO");
+
+    // B has a continuous 1-second hit. H is empty. The ribbon must change the
+    // audio output even when A is the active editing/playback block.
+    Engine slide;
+    check(slide.loadForSequence(1,0,sample,error),error.c_str());
+    slide.toggle(0,0,1,0);
+    check(slide.configureBlockSlide({{1,7},0.,true}),"B/H Slide configuration failed");
+    slide.setPlaying(true);
+    std::array<float,Block*2> audio{};
+    double audible=0.,muted=0.;
+    for(int block=0;block<15;++block){
+        slide.render(audio.data());
+        for(float value:audio)audible+=value*value;
+    }
+    check(slide.setBlockSlidePosition(1.),"could not move the Slide to H");
+    for(int block=0;block<20;++block){
+        slide.render(audio.data());
+        if(block>12)for(float value:audio)muted+=value*value;
+    }
+    check(audible>1.&&muted<1e-5&&slide.snapshot().sequence==0,"Slide did not mix the selected blocks");
+    const auto project=(directory/"workspace-slide.kicklab").u8string();
+    check(slide.save(project,error),error.c_str());
+    check(slide.open(project,error),error.c_str());
+    check(slide.snapshot().blockSlide.blocks==std::array<int,2>{1,7},"Slide endpoints were not restored");
+}
+
 void testPadClipboard(const std::filesystem::path& directory){
     Engine engine;
     std::string error;
@@ -2104,6 +2171,7 @@ int main(int argc,char**argv){try{
     auto path=[&](const char* n){return (dir/n).u8string();};
     wav(path("mono.wav"),48000,1,300);wav(path("resample.wav"),44100,2,4410);wav(path("long.wav"),48000,2,48000);wav(path("unity.wav"),48000,2,48000,997,32760);wav(path("layer-low.wav"),48000,1,4800,220,1000);wav(path("layer-high.wav"),48000,1,4800,220,10000);rampWav(path("ramp.wav"),4800);wav(path("Bass_Loop_130BPM.wav"),48000,2,int(std::llround(48000.*240./130.)));std::filesystem::create_directories(dir/"packs"/"industrial"/"loops");auto nested=(dir/"packs"/"industrial"/"loops"/"extensible.wav").u8string();extensibleWav(nested,48000,2,4800);
     testPadClipboard(dir);
+    testWorkspaceEditingAndSlide(dir);
     testMasterAndPerformanceMacros(dir);
     testGroupBoundaryAndEditMeasure();
     testGroupAudioTransition(dir);

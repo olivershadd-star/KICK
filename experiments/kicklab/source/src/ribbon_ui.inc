@@ -2,32 +2,56 @@
 Box ribbonBox()const{return {101,575,252,19};}
 Box ribbonSceneBox(int scene)const{return {scene?359:20,569,77,30};}
 
+void setRibbonPosition(double position){
+    if(!engine.setBlockSlidePosition(position)){
+        auto slide=engine.snapshot().blockSlide;
+        slide.enabled=true;slide.position=position;
+        if(!engine.configureBlockSlide(slide))return;
+    }
+    markProjectDirty();paintSnapshotDirty=true;
+}
 void moveRibbon(int x){
     const auto box=ribbonBox();
-    const double position=std::clamp(double(x-box.x)/box.w,0.,1.);
-    if(engine.blendPerformanceScenes(position)){markProjectDirty();paintSnapshotDirty=true;}
+    setRibbonPosition(std::clamp(double(x-box.x)/box.w,0.,1.));
 }
-
 void captureRibbonScene(int scene){
     if(engine.capturePerformanceScene(scene)){
         status=scene?L"Scène B du ruban mémorisée.":L"Scène A du ruban mémorisée.";
         markProjectDirty();paintSnapshotDirty=true;
     }else status=L"Assigne d'abord au moins une commande sur la page Macro E ou F.";
 }
-
-void ribbonMenu(){
+void learnSlide(){
+    clearMidiLearn();
+    ribbonLearn=true;
+    status=L"MIDI Learn Slide · glisse sur le ruban de la Maschine+.";
+}
+void ribbonMenu(int endpoint=-1){
     HMENU menu=CreatePopupMenu();
     if(!menu)return;
-    AppendMenuW(menu,MF_STRING,1,L"Apprendre le ruban MIDI · CC ou Pitch Bend");
-    AppendMenuW(menu,MF_STRING,2,L"Retirer l'assignation MIDI du ruban");
+    const auto previous=engine.snapshot().blockSlide;
+    if(endpoint>=0){
+        for(int block=0;block<lab::Groups;++block){
+            const auto flags=block==previous.blocks[1-endpoint]?MF_GRAYED:block==previous.blocks[endpoint]?MF_CHECKED:0;
+            AppendMenuW(menu,MF_STRING|flags,block+1,(L"Bloc "+std::wstring(1,wchar_t(L'A'+block))).c_str());
+        }
+    }else{
+        AppendMenuW(menu,MF_STRING,11,L"Apprendre le Slide · CC ou Pitch Bend");
+        AppendMenuW(menu,MF_STRING,12,L"Retirer l'assignation MIDI du Slide");
+        AppendMenuW(menu,MF_STRING|(previous.enabled?MF_CHECKED:0),13,L"Slide actif");
+    }
     POINT point{};GetCursorPos(&point);
     const UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
     DestroyMenu(menu);
-    if(choice==1){
-        midiLearnPad=midiLearnTarget=midiLearnCommand=-1;ribbonLearn=true;
-        status=L"MIDI Learn · glisse sur le ruban de la Maschine+.";
-    }else if(choice==2){
+    if(endpoint>=0&&choice>=1&&choice<=lab::Groups){
+        auto slide=previous;
+        slide.blocks[endpoint]=int(choice)-1;
+        if(engine.configureBlockSlide(slide))markProjectDirty();
+    }else if(choice==11)learnSlide();
+    else if(choice==12){
         ribbonLearn=false;ribbonMidi={};saveMidiProfile();
+    }else if(choice==13){
+        auto slide=previous;slide.enabled=!slide.enabled;
+        if(engine.configureBlockSlide(slide))markProjectDirty();
     }
 }
 
@@ -43,18 +67,16 @@ bool receiveRibbonMidi(int type,int channel,int data1,int data2){
         }
         ribbonMidi={kind,channel,type==0xb0?data1:0};
         ribbonLearn=false;
-        status=saveMidiProfile()?L"Ruban MIDI assigné.":L"Impossible de sauvegarder le profil MIDI.";
+        status=saveMidiProfile()?L"Slide assigné au profil Maschine+.":L"Impossible de sauvegarder le profil MIDI.";
         return true;
     }
     if(ribbonMidi.kind!=kind||ribbonMidi.channel!=channel||(type==0xb0&&ribbonMidi.number!=data1))return false;
-    const double position=type==0xb0?data2/127.:(data1+128.*data2)/16383.;
-    if(engine.blendPerformanceScenes(position)){markProjectDirty();paintSnapshotDirty=true;}
+    setRibbonPosition(type==0xb0?data2/127.:(data1+128.*data2)/16383.);
     return true;
 }
-
 bool clickRibbon(int x,int y,bool right){
-    for(int scene=0;scene<2;++scene)if(ribbonSceneBox(scene).contains(x,y)){
-        captureRibbonScene(scene);
+    for(int end=0;end<2;++end)if(ribbonSceneBox(end).contains(x,y)){
+        if(surface.shift)captureRibbonScene(end);else ribbonMenu(end);
         return true;
     }
     if(!ribbonBox().contains(x,y))return false;
@@ -64,15 +86,19 @@ bool clickRibbon(int x,int y,bool right){
     }
     return true;
 }
-
 void paintRibbon(HDC dc,const lab::Snapshot& snapshot){
     const auto box=ribbonBox();
+    const auto& slide=snapshot.blockSlide;
     round(dc,box,RGB(14,24,34));
-    const bool ready=snapshot.performanceScenes[0].hasValues()&&snapshot.performanceScenes[1].hasValues();
-    if(ready){
-        const int x=box.x+5+int((box.w-10)*snapshot.sceneBlend);
-        fill(dc,{x-2,box.y+2,4,box.h-4},accent);
-    }else text(dc,box,ribbonLearn?L"MIDI LEARN":L"RUBAN · SCÈNES",9,muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    for(int scene=0;scene<2;++scene)
-        button(dc,ribbonSceneBox(scene),scene?L"CAP B":L"CAP A",snapshot.performanceScenes[scene].hasValues());
+    constexpr int segments=24;
+    for(int i=0;i<segments;++i){
+        const int start=box.x+4+i*(box.w-8)/segments;
+        const int end=box.x+4+(i+1)*(box.w-8)/segments;
+        fill(dc,{start,box.y+3,end-start-2,box.h-6},
+            (i+1.)/segments<=slide.position?dimColor(accent,.55):RGB(33,50,61));
+    }
+    const auto fillText=ribbonLearn?L"MIDI LEARN":number(int(std::lround(slide.position*100.)))+L" %";
+    text(dc,box,fillText,10,ink,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    for(int end=0;end<2;++end)
+        button(dc,ribbonSceneBox(end),L"BLOC "+std::wstring(1,wchar_t(L'A'+slide.blocks[end])),slide.enabled);
 }

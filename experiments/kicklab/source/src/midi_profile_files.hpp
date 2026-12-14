@@ -35,7 +35,7 @@ inline bool hasSettings(const std::string& contents){
     int version=0;
     if(!(input>>format>>version))return false;
     const bool lpd=format=="KICKLPD8"&&(version==1||version==2);
-    if(!lpd&&(format!="KICKMIDI"||version<1||version>7))return false;
+    if(!lpd&&(format!="KICKMIDI"||version<1||version>8))return false;
     std::string line;
     while(std::getline(input,line)){
         std::istringstream record(line);

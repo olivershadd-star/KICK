@@ -6,7 +6,8 @@ void writeLe32(unsigned char* bytes,uint32_t value){
 }
 
 std::filesystem::path writeSampleRevision(const std::string& folder,const std::string& source,
-                                          const char* suffix,const AudioFile<float>& audio){
+                                          const char* suffix,const AudioFile<float>& audio,
+                                          const std::filesystem::path& destination={}){
     static_assert(sizeof(float)==4&&std::numeric_limits<float>::is_iec559,"WAV requires IEEE-754 float");
     const auto directory=std::filesystem::absolute(std::filesystem::u8path(folder));
     std::filesystem::create_directories(directory);
@@ -34,7 +35,7 @@ std::filesystem::path writeSampleRevision(const std::string& folder,const std::s
     writeLe32(header.data()+52,dataSize);
 
     for(int index=1;index<=99999;++index){
-        auto path=directory/std::filesystem::u8path(stem+"-"+suffix+"-"+std::to_string(index)+".wav");
+        auto path=destination.empty()?directory/std::filesystem::u8path(stem+"-"+suffix+"-"+std::to_string(index)+".wav"):destination;
         // Exclusive creation keeps other copies and the source intact even
         // when two instances edit samples in the same library.
 #ifdef _WIN32
@@ -43,7 +44,7 @@ std::filesystem::path writeSampleRevision(const std::string& folder,const std::s
         std::FILE* file=std::fopen(path.c_str(),"wbx");
 #endif
         if(!file){
-            if(errno==EEXIST)continue;
+            if(errno==EEXIST&&destination.empty())continue;
             throw std::runtime_error("Impossible de créer le WAV dans le dossier Éditions.");
         }
 

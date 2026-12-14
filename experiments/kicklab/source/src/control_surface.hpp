@@ -91,6 +91,7 @@ enum class MidiCommandTarget {
     // Maschine+ exposes a second control page with distinct MIDI messages.
     // Appending these targets preserves every KICKMIDI 4 command index.
     Soft9,Soft10,Soft11,Soft12,Soft13,Soft14,Soft15,Soft16,
+    Slide,Copy,Paste,
     Count
 };
 
@@ -238,7 +239,8 @@ enum class SurfaceAction {
     PagePrevious,
     PageNext,
     Shift,
-    Back
+    Back,
+    Copy,Paste,Erase
 };
 
 struct SurfaceEvent {
@@ -286,7 +288,12 @@ enum class DisplayModule {
     LoopPoints,
     LpdPage,
     Volume,
-    LpdMidiControl
+    LpdMidiControl,
+    PadOverview,
+    InsertPads,
+    InsertCatalog,
+    Settings,
+    MacroMotion
 };
 
 // A display is only a view onto the shared engine state. Two bindings can show
@@ -327,6 +334,12 @@ public:
 
     void bindDisplayToSelectedPad(int display, DisplayModule module) {
         bindDisplay(display, module, selectedPad, 0, 0, true);
+    }
+
+    void openSection(DisplayModule left, DisplayModule right, int focus=0) {
+        bindDisplay(0,left);
+        bindDisplay(1,right);
+        focusDisplay(focus);
     }
 
     // Every screen declares its complete binding when it opens.  This avoids

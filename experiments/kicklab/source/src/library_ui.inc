@@ -106,12 +106,52 @@ int chooseMeasureNumber(const wchar_t* title,int current,int maximum){
     return chooseTextValue(title,value)?std::stoi(value.text):0;
 }
 
-void refreshLibraryViews(int display,const std::filesystem::path& highlight={}){
-    for(int screen=0;screen<lab::SurfaceDisplays;++screen)
-        if(surface.displays[screen].module==lab::DisplayModule::Browser)
-            refreshSurfaceBrowser(screen,false,screen==display?highlight:std::filesystem::path{});
+void refreshLibraryViews(int,const std::filesystem::path& highlight={}){
+    if(surface.displays[0].module==lab::DisplayModule::Browser)
+        refreshBrowserTree({},highlight);
     paintSnapshotDirty=true;
     InvalidateRect(window,nullptr,FALSE);
+}
+void loadLibraryRoots(){
+    libraryRoots={library,base/L"loops",kitLibrary,base/L"packs"};
+    std::ifstream config((base/L"library-paths.txt").u8string());
+    std::string version,value;
+    if(config>>version&&version=="KICKLIB1"){
+        auto paths=libraryRoots;
+        bool valid=true;
+        for(auto& path:paths){
+            if(!(config>>std::quoted(value))){valid=false;break;}
+            const auto candidate=std::filesystem::u8path(value);
+            if(candidate.is_absolute())path=candidate;
+        }
+        if(valid)libraryRoots=std::move(paths);
+    }
+    library=libraryRoots[0];kitLibrary=libraryRoots[2];
+}
+bool writeLibraryRoots(const std::array<std::filesystem::path,4>& roots){
+    const auto path=base/L"library-paths.txt",temp=base/L"library-paths.txt.tmp";
+    std::ofstream config(temp.u8string(),std::ios::trunc);
+    config<<"KICKLIB1\n";
+    for(const auto& root:roots)config<<std::quoted(root.u8string())<<'\n';
+    config.close();
+    return bool(config)&&lab::midi_files::install(temp,path);
+}
+void chooseLibraryRoot(int page){
+    if(libraryImport.valid())return;
+    const auto folder=chooseLibraryFolder((std::wstring(L"Dossier · ")+libraryNames[page]).c_str(),libraryRoots[page]);
+    if(folder.empty())return;
+    auto paths=libraryRoots;paths[page]=folder;
+    if(!writeLibraryRoots(paths)){status=L"Impossible de sauvegarder les dossiers dans le profil portable.";return;}
+    libraryRoots=std::move(paths);library=libraryRoots[0];kitLibrary=libraryRoots[2];
+    if(surface.displays[0].module==lab::DisplayModule::Browser)openBrowserPage(page);
+    status=std::wstring(libraryNames[page])+L" · "+folder.wstring();
+}
+bool prepareLibraryRoot(int page){
+    std::error_code error;
+    std::filesystem::create_directories(libraryRoots[page],error);
+    if(!error)return true;
+    status=L"Dossier de bibliothèque indisponible · "+wide(error.message());
+    return false;
 }
 void libraryMoved(int display,const std::filesystem::path& from,const std::filesystem::path& to,bool directory,bool highlight){
     if(engine.relocateSampleReferences(from.u8string(),to.u8string(),directory))markProjectDirty();
@@ -121,30 +161,62 @@ void libraryMoved(int display,const std::filesystem::path& from,const std::files
     }
     refreshLibraryViews(display,highlight?to:std::filesystem::path{});
 }
-void savePadToLibrary(int display=-1){
+void savePadToLibrary(int display=-1,bool renderSound=false){
     display=display<0?surface.focusedDisplay:display;
-    if(libraryImport.valid()){status=L"Un import de bibliothèque est en cours.";return;}
-    const auto state=engine.snapshot();
+    if(libraryImport.valid())return;
+    const auto state=workspaceSnapshot();
     if(state.paths[selected].empty()){status=L"Charge d’abord un WAV dans le pad sélectionné.";return;}
+    const int page=libraryPage==2?0:libraryPage;
+    if(!prepareLibraryRoot(page))return;
     try{
-        const lab::SampleLibrary files(library);
+        const lab::SampleLibrary files(libraryRoots[page]);
         auto folder=browsers[display].directory;
-        if(folder.empty()||!std::filesystem::is_directory(folder))folder=library;
+        if(!files.contains(folder)||!std::filesystem::is_directory(folder))folder=libraryRoots[page];
         const auto source=std::filesystem::u8path(state.paths[selected]);
-        const auto destination=files.copyWave(source,folder);
-        if(engine.relocateSampleReferences(source.u8string(),destination.u8string(),false,selected))markProjectDirty();
+        const auto name=chooseLibraryName(renderSound?L"Enregistrer le son en WAV":L"Enregistrer le WAV source",source.stem().wstring());
+        if(name.empty())return;
+        auto filename=std::filesystem::path(name);
+        if(!lab::validLibraryName(filename))throw std::runtime_error("Nom de WAV invalide.");
+        if(!lab::isLibraryWave(filename))filename+=L".wav";
+        const auto destination=folder/filename;
+        if(std::filesystem::exists(destination))throw std::runtime_error("Ce nom de WAV existe déjà.");
+        if(renderSound){
+            std::string error;
+            if(!engine.exportPadWav(state.sequence,selected,destination.u8string(),error))throw std::runtime_error(error);
+        }else if(!std::filesystem::copy_file(source,destination)){
+            throw std::runtime_error("Impossible de sauvegarder le WAV.");
+        }
         refreshLibraryViews(display,destination);
-        status=L"WAV du pad dans la bibliothèque · "+destination.filename().wstring();
-    }catch(const std::exception& e){status=L"Copie impossible · "+wide(e.what());}
+        status=L"WAV enregistré · "+destination.filename().wstring();
+    }catch(const std::exception& e){status=wide(e.what());}
+}
+void addKitSoundsToPack(int display){
+    if(!prepareLibraryRoot(3))return;
+    const lab::SampleLibrary packs(libraryRoots[3]);
+    const auto folder=browsers[display].directory;
+    try{
+        if(folder==libraryRoots[3]||!packs.contains(folder)||!std::filesystem::is_directory(folder))
+            throw std::runtime_error("Choisis un dossier de pack pour y ajouter les sons du kit.");
+        const auto state=workspaceSnapshot();
+        int copied=0;
+        for(const auto& pad:state.layers)for(const auto& layer:pad)if(layer.loaded&&!layer.path.empty()){
+            packs.copyWave(std::filesystem::u8path(layer.path),folder);
+            ++copied;
+        }
+        refreshLibraryViews(display);
+        status=number(copied)+L" couches WAV ajoutées au pack "+folder.filename().wstring();
+    }catch(const std::exception& e){status=wide(e.what());}
 }
 void startLibraryImport(int display,bool sort,bool folder){
-    if(libraryImport.valid())return;
-    const auto target=browsers[display].directory;
+    if(libraryImport.valid()||!prepareLibraryRoot(libraryPage))return;
+    const auto root=libraryRoots[libraryPage];
+    auto target=browsers[display].directory;
+    if(!lab::SampleLibrary(root).contains(target)||!std::filesystem::is_directory(target))target=root;
     const auto directory=folder?chooseLibraryFolder(L"Choisis le pack ou la bibliothèque à importer",target):std::filesystem::path{};
     const auto waves=folder?std::vector<std::filesystem::path>{}:chooseLibraryWaves();
     if(directory.empty()&&waves.empty())return;
     cancelLibraryImport=false;
-    libraryImport=std::async(std::launch::async,[this,root=library,target,display,sort,directory,waves]{
+    libraryImport=std::async(std::launch::async,[this,root,target,display,sort,directory,waves]{
         LibraryImportResult result;
         result.display=display;
         const lab::SampleLibrary files(root);
@@ -173,57 +245,32 @@ void pollLibraryImport(){
     if(!result.error.empty())status+=L" · "+result.error;
 }
 
-void setBrowserSource(int display,bool external,const std::filesystem::path& directory){
-    auto& browser=browsers[display];
-    (browser.external?browser.externalDirectory:browser.libraryDirectory)=browser.directory;
-    browser.external=external;
-    browser.directory=directory;
-    browser.entries.clear();
-    browser.scroll=browser.selected=0;
-    stopBrowserPreview();
-    refreshSurfaceBrowser(display,true);
-    status=L"Browser · "+surfaceBrowserPath(browser);
-}
-
-void chooseBrowserSource(int display,Box anchor){
-    auto& browser=browsers[display];
-    HMENU menu=CreatePopupMenu();
-    if(!menu)return;
-    AppendMenuW(menu,MF_STRING|(browser.external?0:MF_CHECKED),1,L"Bibliothèque KICK (samples)");
-    AppendMenuW(menu,MF_STRING,2,L"Choisir un dossier sur ce PC…");
-    if(!browser.external)AppendMenuW(menu,MF_STRING,3,L"Gérer la bibliothèque…");
-    POINT point{anchor.x*width/DesignWidth,(anchor.y+anchor.h)*height/DesignHeight};
-    ClientToScreen(window,&point);
-    const int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
-    DestroyMenu(menu);
-    if(choice==1&&browser.external)setBrowserSource(display,false,browser.libraryDirectory);
-    if(choice==2){
-        const auto initial=browser.external?browser.directory:browser.externalDirectory;
-        const auto folder=chooseLibraryFolder(L"Choisis un dossier de samples sur ce PC",initial);
-        if(!folder.empty())setBrowserSource(display,true,folder);
-    }
-    if(choice==3&&!browser.external)manageLibrary(display,anchor);
-}
+void chooseBrowserSource(int,Box){chooseLibraryRoot(libraryPage);}
 
 void manageLibrary(int display,Box anchor){
     auto& browser=browsers[display];
-    if(browser.external)return;
-    const bool selectedEntry=browser.selected>=0&&browser.selected<int(browser.entries.size());
+    const auto root=libraryRoots[libraryPage];
+    if(!prepareLibraryRoot(libraryPage))return;
+    const bool selectedEntry=browser.selected>=0&&browser.selected<int(browser.entries.size())&&
+        browser.entries[browser.selected].path!=root&&lab::SampleLibrary(root).contains(browser.entries[browser.selected].path);
     const auto entry=selectedEntry?browser.entries[browser.selected]:BrowserEntry{};
     const UINT busy=libraryImport.valid()?MF_GRAYED:0;
     const UINT entryFlags=busy|(selectedEntry?0:MF_GRAYED);
-    enum { ImportHere=1,ImportSorted,ImportFolder,SavePad,NewFolder,Rename,Move,Trash,Restore,Refresh };
+    enum { ImportHere=1,ImportSorted,ImportFolder,SavePad,NewFolder,Rename,Move,Trash,Restore,Refresh,RenderPad,SaveKit,AddKitToPack };
     HMENU menu=CreatePopupMenu();
     if(!menu)return;
     AppendMenuW(menu,MF_STRING|busy,ImportHere,L"Importer des WAV ici…");
     AppendMenuW(menu,MF_STRING|busy,ImportSorted,L"Importer et classer par nom…");
     AppendMenuW(menu,MF_STRING|busy,ImportFolder,L"Importer un dossier et ses sous-dossiers…");
-    AppendMenuW(menu,MF_STRING|busy,SavePad,L"Copier le WAV du pad ici");
+    AppendMenuW(menu,MF_STRING|busy,SavePad,L"Enregistrer le WAV source…");
+    AppendMenuW(menu,MF_STRING|busy,RenderPad,L"Enregistrer le son du pad en WAV…");
+    if(libraryPage==2)AppendMenuW(menu,MF_STRING|busy,SaveKit,L"Enregistrer le kit…");
+    if(libraryPage==3)AppendMenuW(menu,MF_STRING|busy,AddKitToPack,L"Ajouter les WAV du kit au pack");
     AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
     AppendMenuW(menu,MF_STRING|busy,NewFolder,L"Nouveau dossier…");
     AppendMenuW(menu,MF_STRING|entryFlags,Rename,L"Renommer…");
     AppendMenuW(menu,MF_STRING|entryFlags,Move,L"Déplacer vers un dossier de la bibliothèque…");
-    AppendMenuW(menu,MF_STRING|entryFlags|(entry.directory?MF_GRAYED:0),Trash,L"Mettre le WAV à la corbeille…");
+    AppendMenuW(menu,MF_STRING|entryFlags|(entry.directory||isBrowserKit(entry.path)?MF_GRAYED:0),Trash,L"Mettre le WAV à la corbeille…");
     AppendMenuW(menu,MF_STRING|busy,Restore,L"Restaurer le dernier WAV retiré");
     AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
     AppendMenuW(menu,MF_STRING,Refresh,L"Actualiser");
@@ -234,14 +281,17 @@ void manageLibrary(int display,Box anchor){
     if(!command)return;
     if(command==Refresh){refreshLibraryViews(display);status=L"Bibliothèque actualisée.";return;}
     try{
-        lab::SampleLibrary files(library);
+        lab::SampleLibrary files(root);
         if(command==ImportHere||command==ImportSorted||command==ImportFolder)
             startLibraryImport(display,command==ImportSorted,command==ImportFolder);
-        else if(command==SavePad)savePadToLibrary(display);
+        else if(command==SavePad||command==RenderPad)savePadToLibrary(display,command==RenderPad);
+        else if(command==SaveKit){
+            saveCurrentKit();refreshLibraryViews(display);
+        }else if(command==AddKitToPack)addKitSoundsToPack(display);
         else if(command==NewFolder){
             const auto name=chooseLibraryName(L"Nouveau dossier");
             if(name.empty())return;
-            const auto path=files.createFolder(browser.directory,name);
+            const auto path=files.createFolder(browser.directory.empty()?root:browser.directory,name);
             refreshLibraryViews(display,path);
             status=L"Dossier créé · "+path.filename().wstring();
         }else if(command==Rename||command==Move){
@@ -250,7 +300,7 @@ void manageLibrary(int display,Box anchor){
                 const auto name=chooseLibraryName(L"Renommer",entry.directory?entry.path.filename().wstring():entry.path.stem().wstring());
                 if(name.empty())return;
                 auto renamed=std::filesystem::path(name);
-                if(!entry.directory&&!lab::isLibraryWave(renamed))renamed+=entry.path.extension();
+                if(!entry.directory&&renamed.extension()!=entry.path.extension())renamed+=entry.path.extension();
                 destination=entry.path.parent_path()/renamed;
             }else{
                 const auto folder=chooseLibraryFolder(L"Choisis un dossier sous samples",browser.directory);

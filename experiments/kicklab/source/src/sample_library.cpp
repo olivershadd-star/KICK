@@ -204,13 +204,14 @@ fs::path SampleLibrary::sortFolder(const fs::path& source,const fs::path& parent
     return folder;
 }
 void SampleLibrary::move(const fs::path& from,const fs::path& to,bool directory)const{
+    const auto kit=[](const fs::path& path){return lowercase(path.extension().string())==".kickkit";};
     fs::path oldRelative,newRelative,suffix;
     if(!prefix(fs::absolute(from).lexically_normal(),root,oldRelative)||!safeRelative(oldRelative)||
        !prefix(fs::absolute(to).lexically_normal(),root,newRelative)||!safeRelative(newRelative)||
        !contains(from)||!contains(to.parent_path())||!fs::is_directory(to.parent_path())||
        !validLibraryName(to.filename())||fs::is_symlink(fs::symlink_status(from))||
-       (directory?!fs::is_directory(from):!isLibraryWave(from)||!fs::is_regular_file(from)||!isLibraryWave(to)))
-        throw std::runtime_error("Renommage ou déplacement limité aux WAV et dossiers de la bibliothèque.");
+       (directory?!fs::is_directory(from):!fs::is_regular_file(from)||!((isLibraryWave(from)&&isLibraryWave(to))||(kit(from)&&kit(to)))))
+        throw std::runtime_error("Renommage ou déplacement limité aux WAV, kits et dossiers de la bibliothèque.");
     if(from==to)return;
     if(directory&&prefix(newRelative,oldRelative,suffix)&&!suffix.empty())
         throw std::runtime_error("Un dossier ne peut pas être déplacé dans lui-même.");

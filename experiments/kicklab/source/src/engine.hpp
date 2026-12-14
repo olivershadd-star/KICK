@@ -64,6 +64,11 @@ struct QLinkTarget {
     int pad=0, slot=0, control=0;
     InsertEffect effect=InsertEffect::None;
 };
+enum class MacroWave { Off, Sine, Triangle, Square, Saw };
+struct MacroMotion {
+    double value=-1.,rate=1.,depth=0.,curve=0.;
+    MacroWave wave=MacroWave::Off;
+};
 enum class MasterControl {
     InputGain, Low, Mid, MidFrequency, High,
     Threshold, Ratio, Attack, Release, LimiterGain, Ceiling, LimiterRelease, Count
@@ -423,6 +428,7 @@ struct SequenceData : MelodyLane {
     std::array<TrackData,Pads> tracks{};
     std::array<TrackAutomation,Pads> trackAutomation{};
     std::array<EffectAutomationLane,MaxEffectAutomationLanes> effectAutomation{};
+    std::array<AutomationPoints,CustomQLinks> macroAutomation{};
     SequenceData(){
         for(int track=0;track<Pads;++track){tracks[track].name="Track "+std::to_string(track+1);tracks[track].sourcePad=track;}
     }
@@ -456,6 +462,7 @@ struct SequenceData : MelodyLane {
             extent=std::max({extent,drum[track].size(),drumEvents[track].size(),
                 trackAutomation[track].level.extent(),trackAutomation[track].pan.extent()});
         for(const auto& lane:effectAutomation)extent=std::max(extent,lane.values.extent());
+        for(const auto& lane:macroAutomation)extent=std::max(extent,lane.extent());
         for(const auto& lane:trackMelodies)
             extent=std::max({extent,lane.notes.melody.size(),lane.notes.melodyEvents.size()});
         for(const auto& region:audioRegions)
@@ -472,6 +479,22 @@ struct SongStep {
     int sequence=0;
     int repeats=1;
 };
+struct BlockSlide {
+    std::array<int,2> blocks{0,1};
+    double position=0.;
+    bool enabled=false;
+};
+enum class EditScope { Kit, Pad, Sequence, Bar, Track, Note, Inserts, Insert, Macro };
+struct EditTarget {
+    EditScope scope=EditScope::Kit;
+    int sequence=0;
+    int pad=0;
+    int track=0;
+    int bar=0;
+    int step=0;
+    int note=-1;
+    int slot=0;
+};
 MelodyNotes chordForPad(const SequenceData& sequence,int pad,int playedNote=-1);
 int sequencerNote(const SequenceData& sequence,int pad);
 const char* insertEffectName(InsertEffect effect);
@@ -487,8 +510,10 @@ struct Snapshot {
     std::array<SendReturn,SendBuses> returns{};
     MasterSettings masterFx;
     std::array<QLinkTarget,CustomQLinks> performanceMacros{};
+    std::array<MacroMotion,CustomQLinks> macroMotion{};
     std::array<PerformanceScene,2> performanceScenes{};
     double sceneBlend=0.;
+    BlockSlide blockSlide;
     MetronomeSettings metronome;
     int countInBeats=0;
     std::array<SongStep,MaxSongSteps> song{};
@@ -552,20 +577,20 @@ public:
     void triggerVelocity(int pad,int semitones,int velocity);
     void release(int pad);
     void releasePerformancePad(int performancePad);
-    void setEdit(int pad, const PadEdit& edit);
+    void setEdit(int pad, const PadEdit& edit,int program=-1);
     void setLayerVelocityRange(int pad,int layer,int start,int end);
     void setLayerReverse(int pad,int layer,bool reverse);
     void setPadLevel(int pad,double level);
     void setPadPan(int pad,double pan);
-    PadEdit padEdit(int pad);
+    PadEdit padEdit(int pad,int program=-1);
     void setPadMute(int pad,bool mute);
     void togglePadMute(int pad);
     void setInsertEffect(int pad,int slot,InsertEffect effect);
     void setInsertBypass(int pad,int slot,bool bypass);
     void setInsertsBypass(int pad,bool bypass);
     void setInsertParameter(int pad,int slot,int parameter,double value);
-    void toggle(int pad,int step);
-    void setStepEvent(int track,int absoluteStep,const StepEvent& event,bool melodic=false,int note=-1);
+    void toggle(int pad,int step,int sequence=-1,int bar=-1);
+    void setStepEvent(int track,int absoluteStep,const StepEvent& event,bool melodic=false,int note=-1,int sequence=-1);
     bool insertStepEvent(int trackOrNote,int absoluteStep,bool melodic=false);
     bool moveStepEvent(int sourceTrack,int sourceStep,int destinationTrackOrNote,int destinationStep,bool melodic=false,int sourceNote=-1);
     bool deleteStepEvent(int track,int absoluteStep,bool melodic=false,int note=-1);
@@ -599,11 +624,16 @@ public:
     bool copyPadToClipboard(int sourcePad);
     bool pastePadFromClipboard(int destinationPad,std::string& error);
     bool deleteProgramPad(int pad);
+    struct EditContents;
+    std::shared_ptr<const EditContents> captureEdit(EditTarget target);
+    bool applyEdit(EditTarget target,const EditContents* contents,std::string& error);
+    bool loadForSequence(int sequence,int pad,const std::string& path,std::string& error);
+    bool exportPadWav(int sequence,int pad,const std::string& path,std::string& error);
     int eraseNotes(int sequence,int track,int firstStep,int lastStep);
     void setProgramPadColor(int pad,int color,bool allPads=false);
     void resetProgramPadColors();
     void setProgramColorModes(EmptyPadColorMode emptyMode,PadOffColorMode offMode,PadOnColorMode onMode);
-    void setSequenceBars(int bars);
+    void setSequenceBars(int bars,int sequence=-1);
     void setSequenceLoop(int firstBar,int endBar);
     void setSequenceSwing(int swing);
     void setTimeSignature(int index);
@@ -618,8 +648,8 @@ public:
     void setRootNote(int note);
     void setChordSettings(ChordSettings settings);
     void selectTrack(int track);
-    void setTrackLevel(int track,double level);
-    void setTrackPan(int track,double pan);
+    void setTrackLevel(int track,double level,int sequence=-1);
+    void setTrackPan(int track,double pan,int sequence=-1);
     TrackData trackData(int track);
     void setTrackMute(int track,bool mute);
     void setTrackSolo(int track,bool solo);
@@ -631,10 +661,10 @@ public:
     void setReturnEffect(int bus,InsertEffect effect,int slot=0);
     void setReturnParameter(int bus,int parameter,double value,int slot=0);
     void setReturnBypass(int bus,int slot,bool bypass);
-    void setTrackAutomationPoint(int track,int absoluteStep,TrackAutomationParameter parameter,double value);
+    void setTrackAutomationPoint(int track,int absoluteStep,TrackAutomationParameter parameter,double value,int sequence=-1);
     void clearTrackAutomationPoint(int track,int absoluteStep,TrackAutomationParameter parameter);
     void clearTrackAutomation(int track,TrackAutomationParameter parameter);
-    void setEffectAutomationPoint(int pad,int slot,int parameter,int absoluteStep,double value);
+    void setEffectAutomationPoint(int pad,int slot,int parameter,int absoluteStep,double value,int sequence=-1);
     void clearEffectAutomationPoint(int pad,int slot,int parameter,int absoluteStep);
     void clearEffectAutomation(int pad,int slot,int parameter);
     void resetMeters();
@@ -663,8 +693,12 @@ public:
     void setMasterStage(MasterStage,bool);
     bool setPerformanceMacroTarget(int,QLinkTarget,int expectedProgram=-1);
     bool setPerformanceMacro(int,double,bool relative=false,int automationStep=-1);
+    bool setMacroMotion(int,MacroMotion);
+    void clearMacroAutomation(int,int sequence=-1);
     bool capturePerformanceScene(int);
     bool blendPerformanceScenes(double);
+    bool configureBlockSlide(BlockSlide slide);
+    bool setBlockSlidePosition(double position);
     void setNoteRepeat(bool enabled,bool arpeggiator=false);
     void setRepeatDivision(int division);
     void setRepeatVoice(int pad,int semitones,bool held,int velocity=127);
@@ -672,9 +706,10 @@ public:
     uint64_t holdArpeggioNotes(int sourcePad,const MelodyNotes& notes,int velocity=127);
     void releaseArpeggioNotes(const MelodyNotes& notes,uint64_t generation);
     Snapshot snapshot();
+    Snapshot editingSnapshot(int sequence,int bar);
     // Fill an existing object so the Windows paint path can keep the large
     // project projection on the heap instead of constructing it on its stack.
-    void snapshotInto(Snapshot& destination);
+    void snapshotInto(Snapshot& destination,int sequence=-1,int bar=-1);
     // Refresh only transport, meters and voice progress. Returns false when a
     // Program/sequence/view change requires a new complete projection.
     bool refreshRuntimeSnapshot(Snapshot& destination);
@@ -685,8 +720,9 @@ public:
     // Saves or replaces only the sixteen pads of the active Drum Program.
     // Patterns, Song and global project state are not part of a kit. Paths
     // inside sampleRoot are stored relatively.
-    bool saveKit(const std::string&,const std::string& sampleRoot,std::string& error);
-    bool openKit(const std::string&,const std::string& sampleRoot,std::string& error);
+    bool saveKit(const std::string&,const std::string& sampleRoot,std::string& error,int sequence=-1);
+    bool openKit(const std::string&,const std::string& sampleRoot,std::string& error,int sequence=-1);
+    static std::vector<std::string> kitSamples(const std::string&,const std::string& sampleRoot,std::string& error);
     // Renders exactly one cycle of the currently active sequence through the
     // real mixer and insert chain, as stereo 48 kHz / 24-bit PCM.
     bool exportCurrentPatternWav(const std::string&,std::string& error);
@@ -703,6 +739,7 @@ public:
     bool importKickProject(const std::string&,std::string& error,std::vector<std::string>& warnings,
                            const std::string& sampleRoot={});
 private:
+    void renderBlock(float* interleaved,bool dry);
     bool applyProjectFile(ProjectFile& project,std::string& error,const std::string& sampleRoot);
     int createSampleSlices(int pad,SampleSplitMode mode,int setting,const std::string& folder,int* program,std::string& error,
                            const std::vector<double>* markers=nullptr);
