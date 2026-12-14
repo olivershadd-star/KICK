@@ -803,9 +803,9 @@ public:
         if(useCustomQLinks(display))qLinkBank=bank;
         else if(surface.displays[display].module==lab::DisplayModule::Mixer&&mixerBank!=bank)showSurfaceMixer(bank);
         else if(surface.displays[display].module==lab::DisplayModule::PadMixer&&padMixerBank!=bank)showSurfacePadMixer(bank);
-        const int delta=lab::midiDisplayKnobDelta(binding,data);
-        if(lab::midiDisplayUsesPosition(binding))dispatch({lab::SurfaceAction::QLinkSet,knob,data,display});
-        else if(delta)dispatch({lab::SurfaceAction::QLinkTurn,knob,delta,display});
+        if(const int delta=lab::midiDisplayKnobDelta(binding,data)){
+            dispatch({lab::SurfaceAction::QLinkTurn,knob,delta,display});
+        }
     }
     void midiData(unsigned packed,int portIndex=-1){
         const int midiStatus=packed&255,type=midiStatus&0xf0,channel=midiStatus&15,data1=(packed>>8)&127,data2=(packed>>16)&127;
@@ -1363,39 +1363,77 @@ public:
         for(int index=0;index<16;++index){
             const int cc=index<8?70+index:108+index-8;
             auto& binding=fixture.midiQlinks[index];
-            const auto level=[&](){return fixture.engine.snapshot().sequences[0].tracks[index].level;};
-            binding={0,cc,lab::MidiCcMode::Auto};
+            const auto expectLevel=[&](int expected,const char* context){
+                const double level=fixture.engine.trackData(index).level;
+                if(std::abs(level-expected/100.)>1e-8){
+                    smokeTrace<<"Maschine potard "<<index+1<<" · "<<context<<" · "<<level<<" vs "<<expected<<std::endl;
+                    smokeFailed=true;
+                }
+            };
+            binding={0,cc,index%2?lab::MidiCcMode::Auto:lab::MidiCcMode::Absolute};
             fixture.engine.setTrackLevel(index,.23);
-            for(int tick:{125,127})send(cc,tick);
-            if(level()!=1.){smokeTrace<<"Absolute P bank endpoint "<<index<<std::endl;smokeFailed=true;}
-            send(cc,89);
-            if(level()!=.70)smokeFailed=true;
-            for(int tick:{64,16,0})send(cc,tick);
-            if(level()!=0.)smokeFailed=true;
+            send(cc,37);
+            expectLevel(23,"first CC kept the current level");
+            for(int step=1;step<=77;++step){
+                send(cc,37+step);
+                expectLevel(23+step,"one point per clockwise CC");
+            }
+            for(int step=1;step<=100;++step){
+                send(cc,114-step);
+                expectLevel(100-step,"one point per counterclockwise CC");
+            }
+            send(cc,2);
+            expectLevel(0,"held at the minimum");
+            send(cc,126);
+            expectLevel(1,"skipped CC values did not snap or reverse");
+
             binding={0,cc,lab::MidiCcMode::Auto};
             const int up=index%2?1:65,down=index%2?127:63;
             fixture.engine.setTrackLevel(index,.98);
             for(int tick=0;tick<4;++tick)send(cc,up);
-            if(level()!=1.)smokeFailed=true;
-            fixture.engine.setTrackLevel(index,.03);
-            send(cc,down);
-            if(level()!=.02)smokeFailed=true;
-            for(int tick=0;tick<3;++tick)send(cc,down);
-            if(level()!=0.)smokeFailed=true;
+            expectLevel(100,"relative maximum");
+            for(int step=1;step<=100;++step){
+                send(cc,down);
+                expectLevel(100-step,"one point per relative tick");
+            }
         }
         fixture.showSurfaceMixer(0);
         const auto column=fixture.trackMixerChannelBox(0,1);
         fixture.surfaceClick(column.x+5,column.y+100,false);
         if(fixture.stepTrack!=1)smokeFailed=true;
 
+        fixture.midiQlinks[0]={0,70,lab::MidiCcMode::Relative1};
+        fixture.mixerParameter=1;
+        fixture.engine.setTrackPan(0,.69);
+        send(70,1);
+        if(std::abs(fixture.engine.trackData(0).pan-.70)>1e-8)smokeFailed=true;
+        fixture.showSurfacePadMixer(0);
+        fixture.engine.setPadLevel(0,.69);
+        send(70,1);
+        if(std::abs(fixture.engine.padEdit(0).gain-.70)>1e-8)smokeFailed=true;
+        fixture.surface.bindDisplay(0,lab::DisplayModule::Sample,0);
+        send(70,1);
+        if(std::abs(fixture.engine.padEdit(0).gain-.71)>1e-8)smokeFailed=true;
+
         fixture.midiQlinks[4]={0,74,lab::MidiCcMode::Auto};
-        fixture.engine.setInsertEffect(2,0,lab::InsertEffect::PurestDrive);
+        fixture.midiQlinks[5]={0,75,lab::MidiCcMode::Relative65};
+        fixture.engine.setInsertEffect(2,0,lab::InsertEffect::Lowpass);
         fixture.surface.bindDisplay(1,lab::DisplayModule::Inserts,2,0);
-        const auto parameter=[&](){return fixture.engine.snapshot().edits[2].inserts[0].parameters[0];};
-        for(int i=0;i<110;++i)send(74,1);
-        if(parameter()!=1.)smokeFailed=true;
-        for(int i=0;i<110;++i)send(74,127);
-        if(parameter()!=0.)smokeFailed=true;
+        const auto parameter=[&](int index){return fixture.engine.padEdit(2).inserts[0].parameters[index];};
+        fixture.engine.setInsertParameter(2,0,0,.69);
+        for(int cc:{80,81,80})send(74,cc);
+        if(std::abs(parameter(0)-.69)>1e-8)smokeFailed=true;
+        send(74,81);
+        if(std::abs(parameter(0)-.70)>1e-8)smokeFailed=true;
+        fixture.engine.setInsertParameter(2,0,1,.15);
+        for(int position=31;position<=200;++position){
+            send(75,65);
+            if(std::abs(parameter(1)-position/200.)>1e-8)smokeFailed=true;
+        }
+        for(int position=199;position>=0;--position){
+            send(75,63);
+            if(std::abs(parameter(1)-position/200.)>1e-8)smokeFailed=true;
+        }
     }
     void smokeTestLpdMidiControl(){
         App fixture;

@@ -13,19 +13,17 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.9
+## Version 1.1.10
 
 ### Français
 
-- Les P1–P8 de la Maschine+ utilisent toute la course reçue sur les deux pages de potards. Les valeurs absolues couvrent 0 à 100 % et les impulsions relatives restent réglables par pas de 1 % dans le mixeur.
-- Les M1–M8 du LPD8 répondent dès le premier mouvement. Dans **MACROS**, le clic droit sur un potard ou sur sa ligne permet de choisir la cible. Le glisser à la souris et les CC appris pilotent cette même cible sur la page active.
-- Le **Track Mixer** affiche le numéro, le pourcentage et un vumètre vertical par piste. La barre suit le signal après le réglage de niveau, avec un trait distinct pour la crête.
+- Les P1–P8 de la Maschine+ partent du réglage affiché en mode AUTO ou ABS. Un mouvement ordinaire avance d’un point de pourcentage dans les mixeurs et sur les paramètres FX affichés en pourcentage, y compris Soft/Hard. Les potentiomètres du LPD8 continuent d’envoyer leur position.
+- Les ajustements des niveaux et des inserts évitent désormais de copier toute la session à chaque mouvement. Les deux pages de la Maschine+ conservent leurs CC, canaux et modes enregistrés.
 
 ### English
 
-- Maschine+ P1–P8 use the full range of both knob pages. Absolute values cover 0 to 100%, and relative messages adjust mixer levels in 1% steps.
-- LPD8 M1–M8 respond to the first movement. In **MACROS**, right-click a knob or its row to choose the target. Mouse drags and learned CCs control the same target on the active page.
-- The **Track Mixer** shows a number, percentage and vertical meter for each track. The bar follows the post-fader signal with a separate peak line.
+- Maschine+ P1–P8 start from the displayed setting in AUTO and ABS modes. An ordinary movement adjusts mixer and percentage-based FX controls by one percentage point, including Soft/Hard. LPD8 pots continue to send their position.
+- Level and insert adjustments now update without copying the entire session on each movement. Both Maschine+ pages keep their saved CCs, channels and modes.
 <!-- release-summary:end -->
 
 ## Français

@@ -554,6 +554,7 @@ public:
     void setLayerReverse(int pad,int layer,bool reverse);
     void setPadLevel(int pad,double level);
     void setPadPan(int pad,double pan);
+    PadEdit padEdit(int pad);
     void setPadMute(int pad,bool mute);
     void togglePadMute(int pad);
     void setInsertEffect(int pad,int slot,InsertEffect effect);
@@ -616,6 +617,7 @@ public:
     void selectTrack(int track);
     void setTrackLevel(int track,double level);
     void setTrackPan(int track,double pan);
+    TrackData trackData(int track);
     void setTrackMute(int track,bool mute);
     void setTrackSolo(int track,bool solo);
     void setTrackArmed(int track,bool armed);

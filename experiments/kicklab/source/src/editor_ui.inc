@@ -157,8 +157,11 @@ std::wstring insertSlotName(int slot,const lab::InsertState& insert)const {
     std::wstring name=insert.effect==lab::InsertEffect::None?L"Vide":insertName(insert.effect);
     return number(slot+1)+L"  "+name+(insert.bypass&&insert.effect!=lab::InsertEffect::None?L"  B":L"");
 }
+bool insertUsesBipolarPercent(lab::InsertEffect effect,int parameter)const{
+    return parameter==1&&(effect==lab::InsertEffect::Lowpass||effect==lab::InsertEffect::Highpass);
+}
 std::wstring insertValue(lab::InsertEffect effect,int parameter,double value)const {
-    if((effect==lab::InsertEffect::Lowpass||effect==lab::InsertEffect::Highpass)&&parameter==1)return decimal(value*200-100,0)+L" %";
+    if(insertUsesBipolarPercent(effect,parameter))return decimal(value*200-100,0)+L" %";
     return decimal(value*100,0)+L" %";
 }
 int chooseInsertEffect(){

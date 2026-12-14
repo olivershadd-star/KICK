@@ -23,6 +23,8 @@ struct MidiCcBinding {
     MidiCcMode mode = MidiCcMode::Absolute;
     int lastValue = -1;
     MidiCcMode detectedMode = MidiCcMode::Auto;
+    int direction = 0;
+    bool approachingWrap = false;
     bool wraps = false;
 };
 
@@ -171,8 +173,10 @@ inline int midiDisplayKnobDelta(MidiCcBinding& binding, int value) {
         if(detected==MidiCcMode::Auto){
             if(signedTick(previous)&&signedTick(value))detected=MidiCcMode::Relative1;
             else if(centeredTick(previous)&&centeredTick(value))detected=MidiCcMode::Relative65;
-            else if((previous>=0&&std::abs(value-previous)==1)||
-                    (!signedTick(value)&&!centeredTick(value)))detected=MidiCcMode::Absolute;
+            else if(value==64&&(previous<0||centeredTick(previous)))return 0;
+            else if(!(previous==64&&centeredTick(value))&&
+                    ((previous>=0&&std::abs(value-previous)==1)||
+                     (!signedTick(value)&&!centeredTick(value))))detected=MidiCcMode::Absolute;
         }
         // A continuous sweep can start near a relative code. Once it leaves
         // that range, follow the actual direction of the stream.
@@ -184,14 +188,21 @@ inline int midiDisplayKnobDelta(MidiCcBinding& binding, int value) {
 
     if(previous<0)return 0;
     int delta=midiAbsoluteDelta(previous,value);
-    if(previous>=124&&value<=3){delta=128+value-previous;binding.wraps=true;}
-    else if(previous<=3&&value>=124){delta=value-128-previous;binding.wraps=true;}
-    return (delta>0)-(delta<0);
-}
-
-inline bool midiDisplayUsesPosition(const MidiCcBinding& binding) {
-    return binding.mode==MidiCcMode::Absolute||
-        (!binding.wraps&&binding.mode==MidiCcMode::Auto&&binding.detectedMode==MidiCcMode::Absolute);
+    const int wrapDelta=value-previous+(value<previous?128:-128);
+    const int wrapDirection=wrapDelta>0?1:-1;
+    // A large CC jump alone does not establish that the encoder wraps. The
+    // first crossing must continue a fine movement towards the old endpoint.
+    if(std::abs(wrapDelta)<=4&&(binding.wraps||
+        (binding.approachingWrap&&binding.direction==wrapDirection))){
+        delta=wrapDelta;
+        binding.wraps=true;
+    }
+    const int direction=(delta>0)-(delta<0);
+    if(direction){
+        binding.direction=direction;
+        binding.approachingWrap=std::abs(value-previous)<=3;
+    }
+    return direction;
 }
 
 inline int maschineTemplateKnob(int cc) {

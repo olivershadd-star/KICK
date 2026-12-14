@@ -2047,12 +2047,22 @@ int main(int argc,char**argv){try{
     check(midiDisplayKnobDelta(wrappingKnob,126)==0&&midiDisplayKnobDelta(wrappingKnob,127)==1&&
           midiDisplayKnobDelta(wrappingKnob,0)==1&&midiDisplayKnobDelta(wrappingKnob,127)==-1,
           "the absolute display knob reversed direction at its wrap");
-    check(!midiDisplayUsesPosition(wrappingKnob),"a rolling knob still sent absolute positions");
-    MidiCcBinding boundedKnob{0,70,MidiCcMode::Auto};
-    for(int tick:{125,127,89,64,16,0}){
-        midiDisplayKnobDelta(boundedKnob,tick);
-        check(midiDisplayUsesPosition(boundedKnob),"bounded display knob lost its absolute position");
-    }
+    MidiCcBinding centeredKnob{0,70,MidiCcMode::Auto};
+    check(midiDisplayKnobDelta(centeredKnob,64)==0&&midiDisplayKnobDelta(centeredKnob,65)==1&&
+          midiDisplayKnobDelta(centeredKnob,65)==1&&midiDisplayKnobDelta(centeredKnob,64)==0&&
+          midiDisplayKnobDelta(centeredKnob,63)==-1,
+          "an initial neutral CC froze a centered relative encoder");
+    MidiCcBinding sparseKnob{0,70,MidiCcMode::Auto};
+    check(midiDisplayKnobDelta(sparseKnob,1)==0&&midiDisplayKnobDelta(sparseKnob,2)==1&&
+          midiDisplayKnobDelta(sparseKnob,126)==1&&midiDisplayKnobDelta(sparseKnob,127)==1&&
+          midiDisplayKnobDelta(sparseKnob,118)==-1&&!sparseKnob.wraps,
+          "an absolute sweep with skipped values was mistaken for a wrap");
+    MidiCcBinding boundedKnob{0,70,MidiCcMode::Absolute};
+    check(midiDisplayKnobDelta(boundedKnob,126)==0&&midiDisplayKnobDelta(boundedKnob,127)==1&&
+          midiDisplayKnobDelta(boundedKnob,127)==1&&midiDisplayKnobDelta(boundedKnob,125)==-1&&
+          midiDisplayKnobDelta(boundedKnob,0)==-1&&midiDisplayKnobDelta(boundedKnob,0)==-1&&
+          midiDisplayKnobDelta(boundedKnob,1)==1,
+          "bounded CC did not continue at the ends or respond immediately after reversal");
     check(midiToggleButtonPress(-1,0)&&midiToggleButtonPress(0,127)&&midiToggleButtonPress(127,0)&&!midiToggleButtonPress(0,0),"Maschine toggle button decoding failed");
     check(midiCommandUsesGate(MidiCommandTarget::Shift)&&midiCommandUsesGate(MidiCommandTarget::Select)&&!midiCommandUsesGate(MidiCommandTarget::Browser),"MIDI command gate classification failed");
     bool commandPressed=false;check(midiCommandTransition(MidiButtonMode::Toggle,-1,0,commandPressed)&&!commandPressed,"first zero-valued toggle press was lost");check(midiCommandTransition(MidiButtonMode::Toggle,0,127,commandPressed)&&commandPressed,"127-valued toggle press was lost");check(!midiCommandTransition(MidiButtonMode::Toggle,127,127,commandPressed),"unchanged toggle value retriggered");check(midiCommandTransition(MidiButtonMode::Gate,0,127,commandPressed)&&commandPressed&&midiCommandTransition(MidiButtonMode::Gate,127,0,commandPressed)&&!commandPressed,"gate press/release decoding failed");

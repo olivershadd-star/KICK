@@ -1430,8 +1430,8 @@ void setSurfaceQLink(int display,int knob,double ratio){
     if(binding.module==lab::DisplayModule::NextSequence){auto snapshot=engine.snapshot();if(knob==0)engine.selectSequence(std::clamp(int(std::lround(ratio*15)),0,15));else if(knob==1)changeSequenceLength(1+int(std::lround(ratio*(lab::MaxBars-1))));else if(knob==2)engine.setViewBar(std::clamp(int(std::lround(ratio*(snapshot.sequences[snapshot.sequence].bars-1))),0,snapshot.sequences[snapshot.sequence].bars-1));else engine.setPerformanceMode(lab::PerformanceMode(std::clamp(int(std::lround(ratio*3)),0,3)));if(knob!=2)markProjectDirty();return;}
     if(binding.module==lab::DisplayModule::Song){auto snapshot=engine.snapshot();if(knob==0)songChoice=std::clamp(int(std::lround(ratio*15)),0,15);else if(knob==1)songRepeats=1+std::clamp(int(std::lround(ratio*127)),0,127);else if(knob==2)songSelected=std::clamp(int(std::lround(ratio*std::max(0,snapshot.songLength-1))),0,std::max(0,snapshot.songLength-1));return;}
     if(binding.module!=lab::DisplayModule::Inserts)return;
-    auto s=engine.snapshot();const int pad=std::clamp(binding.pad,0,lab::Pads-1),slot=std::clamp(binding.slot,0,lab::InsertSlots-1);
-    const int parameter=binding.parameterForKnob(knob);const auto effect=s.edits[pad].inserts[slot].effect;
+    const int pad=std::clamp(binding.pad,0,lab::Pads-1),slot=std::clamp(binding.slot,0,lab::InsertSlots-1);
+    const int parameter=binding.parameterForKnob(knob);const auto effect=engine.padEdit(pad).inserts[slot].effect;
     if(parameter>=0&&parameter<lab::insertParameterCount(effect)){engine.setInsertParameter(pad,slot,parameter,ratio);markProjectDirty();writeEffectAutomationPoint(pad,slot,parameter,ratio);}
 }
 
@@ -1440,7 +1440,7 @@ void turnSurfaceQLink(int display,int knob,int delta){
     auto& binding=surface.displays[display];
     if(binding.module==lab::DisplayModule::LpdPage){moveLpdPageControl(display*4+knob,delta*.01);return;}
     if(binding.module==lab::DisplayModule::Volume){
-        if(knob==0)setSurfaceQLink(display,0,engine.snapshot().volume+.01*delta);
+        if(knob==0)setSurfaceQLink(display,0,(std::round(engine.snapshot().volume*100.)+delta)/100.);
         return;
     }
     if(binding.module==lab::DisplayModule::Keygroups){
@@ -1495,14 +1495,31 @@ void turnSurfaceQLink(int display,int knob,int delta){
         setRoutingRatio(display,knob,routingRatio(snapshot,display,knob)+delta*step);
         return;
     }
-    if(binding.module==lab::DisplayModule::Mixer){auto snapshot=engine.snapshot();const int track=mixerTrackFor(display,knob);const auto& data=snapshot.sequences[snapshot.sequence].tracks[track];if(mixerParameter==0)engine.setTrackLevel(track,(std::round(data.level*100.)+delta)/100.);else engine.setTrackPan(track,data.pan+delta*.02);markProjectDirty();writeTrackAutomationPoint(track);return;}
-    if(binding.module==lab::DisplayModule::PadMixer){auto snapshot=engine.snapshot();const int pad=padMixerPadFor(display,knob);const auto& edit=snapshot.edits[pad];if(padMixerParameter==0)engine.setPadLevel(pad,edit.gain+delta*.02);else engine.setPadPan(pad,edit.pan+delta*.02);markProjectDirty();return;}
+    if(binding.module==lab::DisplayModule::Mixer){
+        const int track=mixerTrackFor(display,knob);
+        const auto data=engine.trackData(track);
+        if(mixerParameter==0)engine.setTrackLevel(track,(std::round(data.level*100.)+delta)/100.);
+        else engine.setTrackPan(track,(std::round(data.pan*100.)+delta)/100.);
+        markProjectDirty();writeTrackAutomationPoint(track);
+        return;
+    }
+    if(binding.module==lab::DisplayModule::PadMixer){
+        const int pad=padMixerPadFor(display,knob);
+        const auto edit=engine.padEdit(pad);
+        if(padMixerParameter==0)engine.setPadLevel(pad,(std::round(edit.gain*100.)+delta)/100.);
+        else engine.setPadPan(pad,(std::round(edit.pan*100.)+delta)/100.);
+        markProjectDirty();
+        return;
+    }
     if(binding.module==lab::DisplayModule::Sample){
         const auto snapshot=engine.snapshot();
         const int pad=std::clamp(binding.pad,0,lab::Pads-1);
         const auto& program=snapshot.programs[snapshot.program];
         double ratio=surfaceProgramRatio(snapshot.edits[pad],binding.page,knob,program),step=.01;
-        if(binding.page==0&&knob==1)step=1./48.;
+        if((binding.page==0&&knob==0)||(binding.page==10&&knob==3)){
+            ratio=std::round(ratio*200.)/200.;
+            step=.005;
+        }else if(binding.page==0&&knob==1)step=1./48.;
         else if(binding.page==2)step=std::array<double,4>{1.,1./200.,1./3.,1.}[knob];
         else if(binding.page==3){
             step=std::array<double,4>{.5,.5,1./16.,1./17.}[knob];
@@ -1545,12 +1562,14 @@ void turnSurfaceQLink(int display,int knob,int delta){
     if(binding.module==lab::DisplayModule::NextSequence){auto snapshot=engine.snapshot();const auto& sequence=snapshot.sequences[snapshot.sequence];if(knob==0)engine.selectSequence(snapshot.sequence+(delta>0?1:-1));else if(knob==1)changeSequenceLength(sequence.bars+delta);else if(knob==2)engine.setViewBar(snapshot.viewBar+(delta>0?1:-1));else engine.setPerformanceMode(lab::PerformanceMode(std::clamp(int(sequence.mode)+(delta>0?1:-1),0,3)));if(knob!=2)markProjectDirty();return;}
     if(binding.module==lab::DisplayModule::Song){auto snapshot=engine.snapshot();if(knob==0)songChoice=std::clamp(songChoice+(delta>0?1:-1),0,15);else if(knob==1)songRepeats=std::clamp(songRepeats+(delta>0?1:-1),1,128);else if(knob==2)songSelected=std::clamp(songSelected+(delta>0?1:-1),0,std::max(0,snapshot.songLength-1));return;}
     if(binding.module!=lab::DisplayModule::Inserts)return;
-    auto s=engine.snapshot();
     const int pad=std::clamp(binding.pad,0,lab::Pads-1),slot=std::clamp(binding.slot,0,lab::InsertSlots-1);
-    const auto& insert=s.edits[pad].inserts[slot];
+    const auto insert=engine.padEdit(pad).inserts[slot];
     const int parameter=binding.parameterForKnob(knob);
     if(parameter<0||parameter>=lab::insertParameterCount(insert.effect))return;
-    setSurfaceQLink(display,knob,insert.parameters[parameter]+delta*.01);
+    const double units=insertUsesBipolarPercent(insert.effect,parameter)?200.:100.;
+    const double value=std::clamp((std::round(insert.parameters[parameter]*units)+delta)/units,0.,1.);
+    engine.setInsertParameter(pad,slot,parameter,value);
+    markProjectDirty();writeEffectAutomationPoint(pad,slot,parameter,value);
 }
 
 std::wstring midiModeName(lab::MidiCcMode mode)const{

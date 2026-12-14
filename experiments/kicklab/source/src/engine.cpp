@@ -1209,8 +1209,12 @@ void Engine::setLayerVelocityRange(int pad,int layer,int start,int end){
 void Engine::setLayerReverse(int pad,int layer,bool reverse){
     if(pad<0||pad>=Pads||layer<0||layer>=PadLayers)return;std::scoped_lock lock(impl->mutex,impl->metadataMutex);impl->banks[impl->state.program][pad].layers[layer].reverse=reverse;
 }
-void Engine::setPadLevel(int pad,double level){if(pad<0||pad>=Pads||!std::isfinite(level))return;auto edit=snapshot().edits[pad];edit.gain=std::clamp(level,0.,2.);setEdit(pad,edit);}
-void Engine::setPadPan(int pad,double pan){if(pad<0||pad>=Pads||!std::isfinite(pan))return;auto edit=snapshot().edits[pad];edit.pan=std::clamp(pan,-1.,1.);setEdit(pad,edit);}
+PadEdit Engine::padEdit(int pad){
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    return impl->state.edits[std::clamp(pad,0,Pads-1)];
+}
+void Engine::setPadLevel(int pad,double level){if(pad<0||pad>=Pads||!std::isfinite(level))return;auto edit=padEdit(pad);edit.gain=std::clamp(level,0.,2.);setEdit(pad,edit);}
+void Engine::setPadPan(int pad,double pan){if(pad<0||pad>=Pads||!std::isfinite(pan))return;auto edit=padEdit(pad);edit.pan=std::clamp(pan,-1.,1.);setEdit(pad,edit);}
 void Engine::setPadMute(int pad,bool mute){
     if(pad<0||pad>=Pads)return;std::array<int,Pads> targets{};int count=0;{
         std::lock_guard<std::mutex> lock(impl->mutex);const auto& edits=impl->state.edits;const int group=edits[pad].chokeGroup;if(group<0)targets[count++]=pad;else for(int candidate=0;candidate<Pads;++candidate)if(edits[candidate].chokeGroup==group)targets[count++]=candidate;
@@ -1221,7 +1225,22 @@ void Engine::togglePadMute(int pad){if(pad<0||pad>=Pads)return;const auto curren
 void Engine::setInsertEffect(int pad,int slot,InsertEffect effect){if(pad<0||pad>=Pads||slot<0||slot>=InsertSlots)return;PadEdit edit;{std::lock_guard<std::mutex> lock(impl->mutex);edit=impl->state.edits[pad];}edit.inserts[slot]=defaultInsertState(effect);setEdit(pad,edit);}
 void Engine::setInsertBypass(int pad,int slot,bool bypass){if(pad<0||pad>=Pads||slot<0||slot>=InsertSlots)return;PadEdit edit;{std::lock_guard<std::mutex> lock(impl->mutex);edit=impl->state.edits[pad];}edit.inserts[slot].bypass=bypass;setEdit(pad,edit);}
 void Engine::setInsertsBypass(int pad,bool bypass){if(pad<0||pad>=Pads)return;PadEdit edit;{std::lock_guard<std::mutex> lock(impl->mutex);edit=impl->state.edits[pad];}edit.insertsBypass=bypass;setEdit(pad,edit);}
-void Engine::setInsertParameter(int pad,int slot,int parameter,double value){if(pad<0||pad>=Pads||slot<0||slot>=InsertSlots||!std::isfinite(value))return;PadEdit edit;{std::lock_guard<std::mutex> lock(impl->mutex);edit=impl->state.edits[pad];}if(parameter<0||parameter>=insertParameterCount(edit.inserts[slot].effect))return;edit.inserts[slot].parameters[parameter]=std::clamp(value,0.,1.);setEdit(pad,edit);}
+void Engine::setInsertParameter(int pad,int slot,int parameter,double value){
+    if(pad<0||pad>=Pads||slot<0||slot>=InsertSlots||!std::isfinite(value))return;
+    std::scoped_lock lock(impl->mutex,impl->audioMutex);
+    auto& edit=impl->state.edits[pad];
+    auto& insert=edit.inserts[slot];
+    if(parameter<0||parameter>=insertParameterCount(insert.effect))return;
+    value=std::clamp(value,0.,1.);
+    if(insert.parameters[parameter]==value)return;
+    insert.parameters[parameter]=value;
+    impl->banks[impl->state.program][pad].edit.inserts[slot].parameters[parameter]=value;
+    auto& player=*impl->players[pad];
+    player.edit.inserts[slot].parameters[parameter]=value;
+    player.effects->setEffectParameter(slot,parameter,float(value));
+    impl->appliedEffectAutomation[pad][slot][parameter]=-2;
+    impl->clearPadMeters(pad);
+}
 namespace {
 constexpr std::array<int,7> MajorScale={0,2,4,5,7,9,11};
 constexpr std::array<int,7> MinorScale={0,2,3,5,7,8,10};
@@ -1819,6 +1838,11 @@ void Engine::setReturnBypass(int bus,int slot,bool bypass){
 }
 void Engine::setTrackLevel(int track,double level){if(track<0||track>=Pads||!std::isfinite(level))return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.sequences[impl->state.sequence].tracks[track].level=std::clamp(level,0.,1.);impl->state.trackPeaks[track]=impl->state.trackMeters[track]=0;impl->trackMeterHold[track]=0;impl->state.mixPeak=impl->state.preLimiterPeak=impl->state.peak=impl->state.limiterReductionDb=0;impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;}
 void Engine::setTrackPan(int track,double pan){if(track<0||track>=Pads||!std::isfinite(pan))return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.sequences[impl->state.sequence].tracks[track].pan=std::clamp(pan,-1.,1.);}
+TrackData Engine::trackData(int track){
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    const auto& state=impl->state;
+    return state.sequences[state.sequence].tracks[std::clamp(track,0,Pads-1)];
+}
 void Engine::setTrackMute(int track,bool mute){if(track<0||track>=Pads)return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.sequences[impl->state.sequence].tracks[track].mute=mute;}
 void Engine::setTrackSolo(int track,bool solo){if(track<0||track>=Pads)return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.sequences[impl->state.sequence].tracks[track].solo=solo;}
 void Engine::setTrackArmed(int track,bool armed){if(track<0||track>=Pads)return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.sequences[impl->state.sequence].tracks[track].armed=armed;}
