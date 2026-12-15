@@ -333,3 +333,20 @@ void paintLpdPage(HDC dc, int display, const lab::Snapshot& snapshot) {
              L"Clic droit sur M1–M8 ou une ligne pour choisir sa cible.", 10, muted);
     }
 }
+
+bool clickLpdPageDisplay(int x, int y, bool right, int& display) {
+    if (lpdPage >= 6 && masterFxToggleBox(display).contains(x, y)) {
+        const int stage = (lpdPage - 6) * 2 + display;
+        engine.setMasterStage(lab::MasterStage(stage), !engine.snapshot().masterFx.enabled[stage]);
+        markProjectDirty();
+        return true;
+    }
+    for (int row = 0; row < 4; ++row)
+        if (surfaceMixerTrackBox(display, row).contains(x, y)) {
+            selectedMacro = display * 4 + row;
+            if (right && lpdPage >= 4 && lpdPage < 6)
+                chooseQLinkTarget(selectedMacro, true);
+            break;
+        }
+    return true;
+}
