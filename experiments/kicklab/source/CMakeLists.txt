@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(KickLab VERSION 1.1.12 LANGUAGES CXX)
+project(KickLab VERSION 1.1.13 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Threads REQUIRED)
@@ -51,6 +51,13 @@ if(MINGW)
     target_link_options(KickLab-Test PRIVATE -static)
 endif()
 enable_testing()
+# MIDI decoding and screen bindings shared by the app and the VST3 editor.
+add_executable(KickLab-Surface-Test tests/control_surface_test.cpp)
+target_include_directories(KickLab-Surface-Test PRIVATE src)
+if(MINGW)
+    target_link_options(KickLab-Surface-Test PRIVATE -static)
+endif()
+add_test(NAME ControlSurface COMMAND KickLab-Surface-Test)
 add_test(NAME AudioEngine COMMAND KickLab-Test "${CMAKE_CURRENT_BINARY_DIR}/test-output"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../upstream/0700-AAM/Kick")
 

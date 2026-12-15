@@ -28,7 +28,7 @@ jobs:
         run: cmake -S . -B build -A x64 -DKICK_BUILD_VST3=ON
 
       - name: Build portable app, VST3 and tests
-        run: cmake --build build --config Release --parallel 2 --target KickLab KickLabVST3 KickLab-Test KickLab-VST3-Host-Test
+        run: cmake --build build --config Release --parallel 2 --target KickLab KickLabVST3 KickLab-Test KickLab-Surface-Test KickLab-VST3-Host-Test
 
       - name: Test engine and VST3 host
         run: ctest --test-dir build -C Release --output-on-failure
