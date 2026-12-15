@@ -13,21 +13,23 @@
 [Français](#français) · [English](#english) · [Contrôleurs / Controllers](#contrôleurs--controllers) · [Compiler / Build](#compiler--build)
 
 <!-- release-summary:start -->
-## Version 1.1.12
+## Version 1.1.13
 
 ### Français
 
-- Browser sur deux écrans avec bibliothèques externes Samples, Loops, Kits et Packs. Les WAV peuvent être préécoutés, chargés et enregistrés depuis la surface.
-- Navigation FX par pad et par slot au 4D. Copy, Paste, Erase et Undo suivent la cible sélectionnée, du kit à la macro.
-- Le Slide Maschine+ reçoit un CC ou le Pitch Bend. Ses deux blocs A–H sont sélectionnables et la barre indique la position du ruban.
-- Les macros disposent de pistes d’automation et de réglages de LFO propres.
+- Rangement complet du code de la façade, sans changement de fonctionnement : le son, les écrans, le MIDI et les fichiers se comportent exactement comme en 1.1.12.
+- Le code est réparti par thème (MIDI, LPD8, Browser, mixer, effets, macros, Programs, Pad Edit, séquenceur, jeu, réglages, façade Maschine, fichiers). Une correction sur un thème ne touche plus les autres.
+- Chaque écran a ses propres fonctions courtes au lieu de quelques fonctions de plusieurs centaines de lignes. Une instruction par ligne.
+- Nouveau test automatique du décodage MIDI (encodeurs relatifs, 4D, boutons Toggle/Gate, gabarit Maschine, banques de pads) et des liaisons des écrans.
+- Nouveau fichier `AGENTS.md` : règles et carte du programme pour les assistants de code.
 
 ### English
 
-- Two-screen Browser with configurable external Samples, Loops, Kits and Packs. Preview, load and save WAV files from the surface.
-- Navigate pad FX and slots with the 4D encoder. Copy, Paste, Erase and Undo use the selected editing target.
-- The Maschine+ Slide learns a CC or Pitch Bend, offers selectable A–H endpoints and displays the ribbon position.
-- Macros have independent automation tracks and LFO settings.
+- Complete reorganisation of the front-end code with no change in behaviour: sound, screens, MIDI and files work exactly as in 1.1.12.
+- The code is split by theme (MIDI, LPD8, Browser, mixer, effects, macros, Programs, Pad Edit, sequencer, performance, settings, Maschine front panel, files). A fix in one theme no longer touches the others.
+- Each screen has its own short functions instead of a few functions of several hundred lines. One statement per line.
+- New automatic test for MIDI decoding (relative encoders, 4D, Toggle/Gate buttons, Maschine template, pad banks) and screen bindings.
+- New `AGENTS.md` file: rules and a map of the program for coding assistants.
 <!-- release-summary:end -->
 
 ## Français
